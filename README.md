@@ -17,6 +17,10 @@ A copy is in `~/Projects/kaleidoscope-visualizer` on `my-nuc`. It opens on top o
 
 After a change here, copy `index.html` and `nuc.sh` there again with `scp`.
 
+## Tone
+
+The Tone slider runs from soft and pale (left) to full color (right). On the NUC: `nuc.sh on tone=40`.
+
 ## Scenes
 
 Glass, Ink, Lace and Crystal. **Auto** changes when a new part of the song starts, or after 40 seconds; the new scene opens from the middle. On the NUC add a name, for example `nuc.sh on lace`.

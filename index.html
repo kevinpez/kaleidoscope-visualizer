@@ -78,6 +78,7 @@
   <div class="row">
     <label>Mirrors <input id="mirrors" type="range" min="4" max="24" step="2"><output id="mirrors-out"></output></label>
     <div class="group" id="palettes" role="group" aria-label="Colors"><span class="name">Colors</span></div>
+    <label title="Left: soft and pale. Right: full color.">Tone <input id="tone" type="range" min="0" max="1" step="0.02"></label>
     <label>Sensitivity <input id="sens" type="range" min="0.3" max="2.5" step="0.1"></label>
     <label id="vol-label">Volume <input id="vol" type="range" min="0" max="1" step="0.02"></label>
   </div>
@@ -101,7 +102,7 @@ const PALETTES = [
   { name: 'Orchid',        c: ['#3b1a9e', '#8c22c4', '#e0318f', '#ff8a7a', '#ffd9a8'] },
   { name: 'Moonstone',     c: ['#2b3f63', '#5f86a8', '#a9c6cf', '#e6dfcf', '#d9a679'] },
 ];
-const settings = { scene: 0, mirrors: 12, palette: 0, sens: 1, vol: 0.7 };
+const settings = { tone: 1, scene: 0, mirrors: 12, palette: 0, sens: 1, vol: 0.7 };
 try {
   const saved = JSON.parse(localStorage.getItem('kaleidoscope') || '{}');
   for (const k in settings) if (Number.isFinite(saved[k])) settings[k] = saved[k];
@@ -109,6 +110,9 @@ try {
 const asked = ['auto', 'glass', 'ink', 'lace', 'crystal'].indexOf(ask.get('scene'));
 if (asked >= 0) settings.scene = asked;
 settings.scene = clamp(Math.round(settings.scene), 0, 4);
+if (ask.has('tone')) settings.tone = +ask.get('tone') || 0;
+settings.tone = clamp(settings.tone);
+let tone = settings.tone;        // glides toward the slider
 settings.palette = clamp(Math.round(settings.palette), 0, PALETTES.length - 1);
 settings.mirrors = clamp(Math.round(settings.mirrors / 2) * 2, 4, 24);
 const save = () => { try { localStorage.setItem('kaleidoscope', JSON.stringify(settings)); } catch {} };
@@ -365,6 +369,7 @@ precision highp float;
 out vec4 outColor;
 uniform vec2 uRes, uTex;
 uniform sampler2D uScene, uTrail;
+uniform float uTone;            // 1 = full color, 0 = pale and gentle
 vec3 blur(vec2 uv, float lod) {
   vec2 o = .5 * exp2(lod) / uTex;
   return .25 * (textureLod(uTrail, uv + o, lod).rgb + textureLod(uTrail, uv - o, lod).rgb
@@ -383,7 +388,12 @@ void main() {
   vec2 p = (gl_FragCoord.xy * 2. - uRes) / max(uRes.x, uRes.y);
   col *= 1. - .38 * smoothstep(.45, 1.35, length(p));
   float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-  outColor = vec4(pow(col, vec3(1. / 1.35)) + (n - .5) / 255., 1.);
+  col = pow(col, vec3(1. / 1.35));
+  // Tone: less color, dimmer highlights and softer darks.
+  vec3 soft = mix(vec3(dot(col, vec3(.2126, .7152, .0722))), col, .52);
+  soft = .06 + .68 * soft;
+  col = mix(soft, col, uTone);
+  outColor = vec4(col + (n - .5) / 255., 1.);
 }`;
 
 /* ---------- picture: WebGL ---------- */
@@ -555,6 +565,7 @@ function move(dt) {
   motion.dx += m * dt * 0.05; motion.dy += m * dt * 0.032;
   motion.zoom += (1 + 0.36 * m * levels.bass - motion.zoom) * ease(14, dt);
   for (let i = 0; i < 4; i++) ripples[i] = Math.min(9, ripples[i] + dt);
+  tone += (settings.tone - tone) * ease(8, dt);
   const goal = PALETTES[settings.palette].c;
   colors.forEach((c, i) => rgb(goal[i]).forEach((v, k) => { c[k] += (v - c[k]) * ease(3, dt); }));
 }
@@ -600,6 +611,7 @@ function draw(now, dt) {
   gl.generateMipmap(gl.TEXTURE_2D);
 
   pass(progs.finish, null, { uScene: scene.tex, uTrail: trails[0].tex });
+  gl.uniform1f(progs.finish.u.uTone, tone);
   gl.uniform2f(progs.finish.u.uTex, trails[0].w, trails[0].h);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -897,6 +909,8 @@ PALETTES.forEach((p, i) => {
   $('palettes').append(b);
 });
 $('mirrors').oninput = e => setMirrors(+e.target.value);
+$('tone').value = settings.tone;
+$('tone').oninput = e => { settings.tone = +e.target.value; save(); };
 $('sens').value = settings.sens;
 $('sens').oninput = e => { settings.sens = +e.target.value; save(); };
 $('vol').value = settings.vol;
@@ -952,7 +966,7 @@ try {
   console.error(e);
 }
 // For checks from the browser console.
-window.kaleidoscope = { stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
+window.kaleidoscope = { get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
   get beats() { return beats; }, get frameMs() { return frameMs; }, get scale() { return scale; }, get gl() { return gl; } };
 </script>
 </body>
