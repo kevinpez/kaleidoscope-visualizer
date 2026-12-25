@@ -3,11 +3,13 @@
 #   ./ship.sh          check, send, and wait for the screen's answer
 #   ./ship.sh back     return to the version before
 #   ./ship.sh list     what was sent
+#   ./ship.sh speed    how fast each scene really ran there: pictures a second, size in %
 set -eu
 cd "$(dirname -- "$(realpath -- "$0")")"
 HOST=${KALEIDOSCOPE_HOST:-my-nuc} DIR=Projects/kaleidoscope-visualizer
 case "${1:-}" in
   list) ssh "$HOST" "cd $DIR && tail -n 15 releases/log.txt; echo \"now: \$(cat current.txt)\""; exit;;
+  speed) ssh "$HOST" "XDG_RUNTIME_DIR=/run/user/\$(id -u) journalctl --user -u kaleidoscope-page --since -6h -o cat --no-pager | grep -oE 'report/speed/[^ ]*' | tail -n 40 | cut -d/ -f3- | tr / ' ' | sort | uniq"; exit;;
   back)
     v=$(ssh "$HOST" "cat $DIR/current.txt; tac $DIR/releases/log.txt" | awk 'NR == 1 { now = $1; next } found && $1 != now { print $1; exit } $1 == now { found = 1 }')
     [ -n "$v" ] || { echo "there is no version before this one" >&2; exit 1; };;
@@ -19,7 +21,7 @@ case "${1:-}" in
     scp -q index.html "$HOST:$DIR/releases/$v/index.html"
     scp -q index.html live.html nuc.sh README.md "$HOST:$DIR/"
     git log -1 --format='%h %s' -- index.html | ssh "$HOST" "cat >> $DIR/releases/log.txt";;
-  *) sed -n '2,5s/^# \{0,1\}//p' "$0"; exit 2;;
+  *) sed -n '2,6s/^# \{0,1\}//p' "$0"; exit 2;;
 esac
 # The name is written last and in one step, so the screen never sees half a version.
 ssh "$HOST" bash -s "$v" "$DIR" <<'THERE'

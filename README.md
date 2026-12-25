@@ -26,8 +26,8 @@ The Tone slider runs from soft and pale (left) to full color (right). On the NUC
 | Round | Scenes |
 | --- | --- |
 | Mirrors | Glass, Ink, Lace, Crystal |
-| Stars | Warp (star flight), Nebula (gas clouds), Galaxy (turning spiral) |
-| Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Hills (the last seconds as a landscape) |
+| Stars | Warp (star flight), Nebula (gas clouds), Galaxy (turning spiral), Aurora (northern lights over a lake) |
+| Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Hills (the last seconds as a landscape), Prism (white light split into the pitches) |
 
 **Cycle** goes round Everything or one round. It changes when a new part of the song starts, or after 40 seconds; the new scene opens from the middle. **Stay on** keeps one scene. On the NUC add a name, for example `nuc.sh on stars` or `nuc.sh on galaxy`.
 
@@ -42,6 +42,19 @@ To add one: write a `look()` in `index.html`, then add it to `SCENES` and `ROUND
 - [Three flashes or below](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html): the flashing limit used here
 
 The code is our own; no shader was copied.
+
+## Improving it while the music plays
+
+The music runs in its own window, and `live.html` shows the picture. To send a change:
+
+1. Edit `index.html` and commit.
+2. Run `./ship.sh` in Git Bash.
+
+`check.mjs` first tries it on this computer. Then the screen loads the new version underneath the running one. Every scene must build and draw, and the sound must be running. Only then does the picture fade over, in the same scene and with the same settings. If anything fails, the old version stays and `ship.sh` prints why.
+
+`./ship.sh back` returns to the version before, `./ship.sh list` shows what was sent, and `./ship.sh speed` shows how fast each scene really runs on the screen.
+
+A change to `live.html` or `nuc.sh` itself needs `nuc.sh listen` once. That restarts the picture, not the music.
 
 ## YouTube
 
