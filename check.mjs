@@ -29,6 +29,7 @@ const exe = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chr
 const chrome = spawn(exe, ['--headless=new', `--remote-debugging-port=${port + 100}`, `--user-data-dir=${profile}`, '--no-first-run', '--mute-audio',
   '--window-size=960,540', '--autoplay-policy=no-user-gesture-required', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : []),
   `http://127.0.0.1:${port}/live.html?play=demo&volume=0`]);
+process.on('exit', () => chrome.kill());
 async function finish(code) {
   chrome.kill(); server.close(); await sleep(700);
   try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 }); } catch {}
@@ -58,7 +59,7 @@ for (const [v, want] of [['before', 'good'], ['shader', 'refused'], ['script', '
   current = v; await ev('gap = 0');
   while (!(got = reports.find(x => x.split(/[/?]/)[3] === v))) await sleep(100);
   await sleep(100);
-  const state = JSON.parse(await ev(`(() => { const k = shown.contentWindow.kaleidoscope;
+  const state = JSON.parse(await ev(`(() => { if (!shown) return '{}'; const k = shown.contentWindow.kaleidoscope;
     return JSON.stringify({ v: version, frames: document.querySelectorAll('iframe').length, gap: Math.round(gap), scene: k.handOver().scene, playing: k.playing }); })()`));
   const good = got.startsWith(`/report/${want}/`) && state.v === (want === 'good' ? v : 'before') && state.frames === 1 && state.playing === 'demo';
   ok &&= good;
