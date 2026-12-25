@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Kaleidoscope</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; transition: opacity 2s ease-in-out; }
+</style>
+<body>
+<script>
+// Shows the version named in current.txt and moves to a new one without a break.
+// The new version starts underneath the running picture and has to prove itself first.
+// The music plays in another program, so nothing here can stop it.
+'use strict';
+const query = new URLSearchParams(location.search);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const refused = new Set();
+let shown = null, version = null, busy = false;
+
+const fetchText = async path => { const r = await fetch(path, { cache: 'no-store' }); return r.ok ? (await r.text()).trim() : ''; };
+// The page server writes every request to its log; ship.sh reads the answer there.
+const report = (result, v, why = '') => fetch(`report/${result}/${v}?${encodeURIComponent(why.slice(0, 300))}`, { cache: 'no-store' }).catch(() => {});
+
+function open(v) {
+  const q = new URLSearchParams(query);
+  if (shown) { q.delete('scene'); q.delete('tone'); q.set('held', ''); }
+  const f = document.createElement('iframe');
+  f.allow = 'microphone; display-capture; fullscreen; screen-wake-lock; autoplay';
+  f.style.zIndex = 1;
+  f.src = `${v ? `releases/${v}/` : ''}index.html?${q}`;
+  if (shown) shown.style.zIndex = 2;
+  document.body.append(f);
+  return f;
+}
+// Every scene must build and draw, the sound must be running, and nothing may go wrong.
+async function prove(f) {
+  let trouble = '';
+  await Promise.race([new Promise(r => { f.onload = r; }), sleep(15000)]);
+  const w = f.contentWindow, k = w.kaleidoscope;
+  if (!k) throw new Error('the page did not start');
+  w.addEventListener('error', e => { trouble ||= e.message; });
+  w.addEventListener('unhandledrejection', e => { trouble ||= String(e.reason); });
+  const small = Object.assign(document.createElement('canvas'), { width: 32, height: 18 }).getContext('2d', { willReadFrequently: true });
+  for (let i = 0; i < k.SCENES.length; i++) {
+    for (let n = 0; !k.ready(i); n++) { if (n > 300) throw new Error(`${k.SCENES[i].name} took too long to build`); await sleep(50); }
+    k.drawOnce(i);
+    if (k.gl.isContextLost()) throw new Error('the graphics stopped');
+    const bad = k.gl.getError();
+    if (bad) throw new Error(`${k.SCENES[i].name} gave graphics error ${bad}`);
+    small.drawImage(k.gl.canvas, 0, 0, 32, 18);
+    if (!small.getImageData(0, 0, 32, 18).data.some((v, j) => j % 4 < 3 && v > 12)) throw new Error(`${k.SCENES[i].name} is black`);
+    await sleep(30);
+  }
+  const from = k.frames;
+  await sleep(2000);
+  if (k.frames - from < 15) throw new Error(`only ${k.frames - from} pictures in 2 seconds`);
+  if (query.has('play')) {
+    for (let n = 0; !k.playing && n < 50; n++) await sleep(100);
+    if (!k.playing) throw new Error('the sound did not start');
+  }
+  if (trouble) throw new Error(trouble);
+  return k;
+}
+async function change(v) {
+  busy = true;
+  const f = open(v);
+  try {
+    const k = await prove(f), old = shown;
+    if (old) {
+      k.takeOver(old.contentWindow.kaleidoscope.handOver());
+      await sleep(150);
+      old.style.opacity = 0;
+      await sleep(2100);
+      old.remove();
+    }
+    f.style.zIndex = '';
+    shown = f; version = v;
+    f.contentWindow.focus();
+    try { localStorage.setItem('kaleidoscope-good', v); } catch {}
+    report('good', v);
+  } catch (e) {
+    f.remove(); refused.add(v);
+    if (shown) shown.style.opacity = '';
+    console.warn('Refused', v, e.message);
+    report('refused', v, e.message);
+  }
+  busy = false;
+}
+async function look() {
+  if (busy) return;
+  let v;
+  try { v = await fetchText('current.txt'); } catch { return; }
+  if (busy || v === version || !/^[\w.-]*$/.test(v)) return;
+  // A file or a shared tab cannot be handed to a new page, so wait until it is over.
+  if (['file', 'share'].includes(shown?.contentWindow.kaleidoscope?.playing)) return;
+  if (!refused.has(v)) await change(v);
+  if (!shown) {
+    const good = localStorage.getItem('kaleidoscope-good');
+    if (good && !refused.has(good)) await change(good);
+    else if (!refused.has('')) await change('');
+  }
+}
+look();
+setInterval(look, 4000);
+</script>
+</body>
+</html>

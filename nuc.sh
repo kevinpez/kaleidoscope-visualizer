@@ -105,6 +105,6 @@ systemd-run --user --quiet --collect --unit="$PAGE" \
 for _ in $(seq 25); do curl -sfo /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.2; done
 systemd-run --user --quiet --collect --unit="$SCREEN" \
   kde-inhibit --power --screenSaver \
-  flatpak run "$APP" --no-remote --profile "$PROFILE" --kiosk "http://127.0.0.1:$PORT/?$query"
+  flatpak run "$APP" --no-remote --profile "$PROFILE" --kiosk "http://127.0.0.1:$PORT/live.html?$query"
 for _ in $(seq 50); do [ -n "$(pids)" ] && { echo showing; exit 0; }; sleep 0.2; done
 echo "Firefox did not start; see: journalctl --user -u $SCREEN" >&2; exit 1

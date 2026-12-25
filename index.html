@@ -990,7 +990,7 @@ function direct(dt) {
 }
 
 /* ---------- main loop ---------- */
-let last = 0, frameMs = 16.7, slow = 0, trial = null, tuned = false;
+let frames = 0, last = 0, frameMs = 16.7, slow = 0, trial = null, tuned = false;
 // Lower the drawing size when the graphics cannot keep up; undo it if that did not help.
 function keepSmooth(ms) {
   if (ms > 100 || document.hidden) { slow = 0; return; }
@@ -1025,6 +1025,7 @@ function step(now, dt) {
 function frame(t) {
   requestAnimationFrame(frame);
   if (gl.isContextLost()) return;
+  frames++;
   const ms = t - last; last = t;
   if (!infoEl.hidden) measure(t, ms);
   keepSmooth(ms);
@@ -1035,6 +1036,7 @@ function frame(t) {
 
 /* ---------- sound sources ---------- */
 const statusEl = $('status');
+let held = ask.has('held');       // a new version waiting under the running one
 let request = 0, demoBuffer = null, volume = null;
 function say(text, bad = false) { statusEl.textContent = text; statusEl.classList.toggle('bad', bad); }
 
@@ -1045,7 +1047,7 @@ async function audioReady() {
     analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.3;
     analyser.minDecibels = -88; analyser.maxDecibels = -18;
     bins = new Uint8Array(analyser.frequencyBinCount);
-    volume = ctx.createGain(); volume.gain.value = settings.vol ** 2;
+    volume = ctx.createGain(); volume.gain.value = held ? 0 : settings.vol ** 2;
     volume.connect(ctx.destination);
   }
   await ctx.resume();
@@ -1129,7 +1131,7 @@ async function choose(kind, file) {
       const node = ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
       node.connect(analyser);              // not to the speakers: that would echo
       begin(kind, () => { node.disconnect(); close(); },
-        kind === 'mic' ? 'Listening to the microphone.' : 'Listening to the shared sound.');
+        kind === 'mic' ? (ask.has('device') ? 'Listening to what this computer plays.' : 'Listening to the microphone.') : 'Listening to the shared sound.');
       const mineNow = source;
       stream.getAudioTracks()[0].addEventListener('ended', () => {
         if (source === mineNow) { stopSource(); say('The sound source ended. Choose another one.'); }
@@ -1308,6 +1310,7 @@ document.addEventListener('visibilitychange', stayAwake);
 // For a screen nobody clicks on: ?play=demo or ?play=mic starts at once, &volume=0 keeps it quiet, &info shows speed.
 if (ask.has('volume')) { settings.vol = clamp(+ask.get('volume') || 0); $('vol').value = settings.vol; }
 if (ask.has('info')) infoEl.hidden = false;
+if (held) document.body.classList.add('idle');
 
 canvas.addEventListener('webglcontextlost', e => e.preventDefault());
 canvas.addEventListener('webglcontextrestored', setup);
@@ -1320,8 +1323,38 @@ try {
   $('fatal').textContent = `The picture could not start: ${e.message}`;
   console.error(e);
 }
-// For checks from the browser console.
-window.kaleidoscope = { SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
+// live.html moves from one version to the next with these: the new page goes on where the old one was.
+function handOver() {
+  return structuredClone({
+    settings: { ...settings, scene: 0 },
+    round: cycling() ? (settings.scene ? GROUPS[settings.scene - 101] : '') : SCENES[settings.scene - 1].name,
+    scene: SCENES[stage.now].name, time: stage.time, place, motion, ears, spectrum, song, colors, tone,
+  });
+}
+function takeOver(from) {
+  held = false;
+  Object.assign(settings, from.settings);
+  setMirrors(settings.mirrors); setPalette(settings.palette);
+  const at = sceneNumber(from.scene);
+  if (at >= 0) Object.assign(stage, { now: at, old: at, want: at, iris: 9, echo: SCENES[at].echo || 0 });
+  const one = sceneNumber(from.round), some = GROUPS.indexOf(from.round);
+  setScene(one >= 0 ? one + 1 : some >= 0 ? 101 + some : 0);
+  if (cycling() && pool()[from.place] === from.scene) place = from.place;
+  stage.time = from.time;
+  Object.assign(motion, from.motion); Object.assign(ears, from.ears); Object.assign(song, from.song);
+  spectrum.set(from.spectrum); tone = from.tone;
+  colors.forEach((c, i) => from.colors[i]?.forEach((v, j) => { c[j] = v; }));
+  $('sens').value = settings.sens; $('vol').value = settings.vol; $('tone').value = settings.tone;
+  if (volume) volume.gain.setTargetAtTime(settings.vol ** 2, ctx.currentTime, 0.3);
+}
+function drawOnce(i) {
+  const was = { ...stage };
+  Object.assign(stage, { now: i, old: i, want: i, iris: 9 });
+  draw(performance.now() / 1000, 0.016);
+  Object.assign(stage, was);
+}
+// For live.html and for checks from the browser console.
+window.kaleidoscope = { handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
   get beats() { return beats; }, get frameMs() { return frameMs; }, get scale() { return scale; }, get gl() { return gl; } };
 </script>
 </body>
