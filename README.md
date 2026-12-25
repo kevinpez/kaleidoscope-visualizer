@@ -17,21 +17,27 @@ A copy is in `~/Projects/kaleidoscope-visualizer` on `my-nuc`. It opens on top o
 
 After a change here, copy `index.html` and `nuc.sh` there again with `scp`.
 
+## Scenes
+
+Glass, Ink, Lace and Crystal. **Auto** changes when a new part of the song starts, or after 40 seconds; the new scene opens from the middle. On the NUC add a name, for example `nuc.sh on lace`.
+
+To add one: write a `look()` in `index.html` and add it to `SCENES` (and to the names read from `?scene=`).
+
 ## What the sound does
 
 | Sound | Picture |
 | --- | --- |
-| Each pitch | Every piece of glass is tuned to one pitch and lights with it (low = first palette color, high = last) |
-| Bass | The picture swells and the flower in the middle opens |
-| Mids | The glass tumbles and bends |
-| Highs | Small glints |
+| Each pitch | Every piece, band or ring is tuned to one pitch and lights with it (low = first palette color, high = last) |
+| Bass | The picture swells and the middle lights up; Crystal and Lace travel faster |
+| Mids | The picture tumbles and bends |
+| Highs | Glints, threads and beads |
 | Beats | A ripple travels outward and the mirrors turn |
 
 Overall brightness is held near one level and beats are limited to three a second, to avoid flashing.
 
 ## Keys
 
-`F` full screen, `C` next colors, up/down arrows for the number of mirrors, `I` speed readout. The controls hide after three seconds.
+`F` full screen, `S` next scene, `C` next colors, up/down arrows for the number of mirrors, `I` speed readout. The controls hide after three seconds.
 
 ## Notes
 

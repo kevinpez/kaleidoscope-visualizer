@@ -5,7 +5,7 @@
 #   nuc.sh listen      moves with whatever the NUC itself is playing
 #   nuc.sh off         close it; the page underneath is still there
 #   nuc.sh status
-# Add "info" after on, loud or listen to see the speed on screen.
+# After on, loud or listen you can add a scene (auto, glass, ink, lace, crystal) and "info" for the speed.
 # It has its own Firefox profile and touches no other window or service.
 set -eu
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -42,7 +42,13 @@ print(next(urllib.parse.quote(s["description"]) for s in json.load(sys.stdin) if
     prefs='user_pref("media.navigator.permission.disabled", true);';;
   *) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 0;;
 esac
-[ "${2:-}" = info ] && query="$query&info"
+for word in "${@:2}"; do
+  case "$word" in
+    info) query="$query&info";;
+    auto|glass|ink|lace|crystal) query="$query&scene=$word";;
+    *) echo "unknown word: $word" >&2; exit 2;;
+  esac
+done
 
 close_it
 mkdir -p "$PROFILE"
