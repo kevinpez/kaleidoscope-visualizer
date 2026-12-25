@@ -5,7 +5,7 @@
 #   nuc.sh listen      moves with whatever the NUC itself is playing
 #   nuc.sh off         close it; the page underneath is still there
 #   nuc.sh status
-# After on, loud or listen you can add a scene (auto, glass, ink, lace, crystal) tone=0 to tone=100 (soft to full color) and "info".
+# After on, loud or listen you can add a scene (glass, warp, hills...), a round (everything, mirrors, stars, classics) tone=0 to tone=100 (soft to full color) and "info".
 # It has its own Firefox profile and touches no other window or service.
 set -eu
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -46,7 +46,7 @@ for word in "${@:2}"; do
   case "$word" in
     info) query="$query&info";;
     tone=[0-9]*) query="$query&tone=$(awk -v t="${word#tone=}" 'BEGIN { print t / 100 }')";;
-    auto|glass|ink|lace|crystal) query="$query&scene=$word";;
+    auto|everything|mirrors|stars|classics|glass|ink|lace|crystal|warp|nebula|galaxy|tunnel|waves|spectrum|plate|hills) query="$query&scene=$word";;
     *) echo "unknown word: $word" >&2; exit 2;;
   esac
 done

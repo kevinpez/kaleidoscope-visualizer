@@ -23,9 +23,25 @@ The Tone slider runs from soft and pale (left) to full color (right). On the NUC
 
 ## Scenes
 
-Glass, Ink, Lace and Crystal. **Auto** changes when a new part of the song starts, or after 40 seconds; the new scene opens from the middle. On the NUC add a name, for example `nuc.sh on lace`.
+| Round | Scenes |
+| --- | --- |
+| Mirrors | Glass, Ink, Lace, Crystal |
+| Stars | Warp (star flight), Nebula (gas clouds), Galaxy (turning spiral) |
+| Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Hills (the last seconds as a landscape) |
 
-To add one: write a `look()` in `index.html` and add it to `SCENES` (and to the names read from `?scene=`).
+**Cycle** goes round Everything or one round. It changes when a new part of the song starts, or after 40 seconds; the new scene opens from the middle. **Stay on** keeps one scene. On the NUC add a name, for example `nuc.sh on stars` or `nuc.sh on galaxy`.
+
+To add one: write a `look()` in `index.html`, then add it to `SCENES` and `ROUND`, and its name to `nuc.sh`.
+
+### Where the ideas come from
+
+- [MilkDrop preset guide](https://www.geisswerks.com/milkdrop/milkdrop_preset_authoring.html): sound wave plus a warped echo of the last picture (Waves)
+- [A star field shader](https://casual-effects.blogspot.com/2013/08/starfield-shader.html) and [layered star fields](https://godotshaders.com/shader/starfield-parallax-shader/): sheets of stars at different depths (Warp, Nebula)
+- [Chladni figures](https://observablehq.com/@tmcw/chladni-patterns): the plate formula (Plate)
+- [History of music visualization](https://en.wikipedia.org/wiki/Music_visualization): spectrum shapes and wave displays
+- [Three flashes or below](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html): the flashing limit used here
+
+The code is our own; no shader was copied.
 
 ## What the sound does
 

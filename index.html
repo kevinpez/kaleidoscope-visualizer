@@ -72,8 +72,11 @@
     </div>
   </div>
   <div class="row">
-    <div class="group" id="scenes" role="group" aria-label="Scene"><span class="name">Scene</span></div>
+    <div class="group" id="cycles" role="group" aria-label="Cycle through"><span class="name">Cycle</span></div>
     <button id="full">Full screen</button>
+  </div>
+  <div class="row">
+    <div class="group" id="scenes" role="group" aria-label="Stay on one scene"><span class="name">Stay on</span></div>
   </div>
   <div class="row">
     <label>Mirrors <input id="mirrors" type="range" min="4" max="24" step="2"><output id="mirrors-out"></output></label>
@@ -107,9 +110,7 @@ try {
   const saved = JSON.parse(localStorage.getItem('kaleidoscope') || '{}');
   for (const k in settings) if (Number.isFinite(saved[k])) settings[k] = saved[k];
 } catch { /* storage can be blocked; defaults are fine */ }
-const asked = ['auto', 'glass', 'ink', 'lace', 'crystal'].indexOf(ask.get('scene'));
-if (asked >= 0) settings.scene = asked;
-settings.scene = clamp(Math.round(settings.scene), 0, 4);
+const wanted = { scene: ask.get('scene')?.toLowerCase() };   // read once the scenes are known
 if (ask.has('tone')) settings.tone = +ask.get('tone') || 0;
 settings.tone = clamp(settings.tone);
 let tone = settings.tone;        // glides toward the slider
@@ -135,6 +136,11 @@ uniform vec2 uDrift;
 uniform vec4 uRipples;          // age of the last four beats, in seconds
 uniform vec3 uPal[5];
 uniform sampler2D uSpec;        // loudness by pitch, low to high
+uniform sampler2D uWave;        // the sound wave itself, closed into a loop
+uniform sampler2D uHist;        // the last 48 spectra, one per row
+uniform vec2 uHistAt;           // newest row, and how far the next one has come
+uniform vec4 uPlate;            // two vibration patterns of the plate
+uniform float uPlateMix;
 const float PI = 3.14159265, TAU = 6.2831853;
 
 vec2 hash2(vec2 p) {
@@ -316,25 +322,259 @@ vec3 look(vec2 q, vec2 s, float r, float a, float w, float px) {
   return col + mix(pal(.1), pal(.5), far) * far * (.25 + 1.3 * uBass);
 }`;
 
-const MIRRORS = `
+// ---- scenes without mirrors: look(p) sees the whole screen, -1 to 1 along the short side ----
+
+// Stars used by several scenes. Every star is tuned to one pitch.
+const STARS = `
+float noise(vec2 x) {
+  vec2 i = floor(x), f = fract(x);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(hash2(i).x, hash2(i + vec2(1., 0.)).x, f.x), mix(hash2(i + vec2(0., 1.)).x, hash2(i + 1.).x, f.x), f.y);
+}
+float fbm(vec2 x) {
+  float v = 0., k = .5;
+  for (int i = 0; i < 4; i++) { v += k * noise(x); x = mat2(1.6, 1.2, -1.2, 1.6) * x + 3.1; k *= .5; }
+  return v;
+}
+vec3 starSheet(vec2 x, vec2 dir, float seed, float streak, float smallest, float density) {
+  vec2 c = floor(x), f = fract(x) - .5;
+  vec2 h = hash2(c + seed * 7.31), k = hash2(c + seed * 3.17 + 51.);
+  if (k.x > density) return vec3(0.);
+  vec2 d = f - (h - .5) * .5;
+  float window = smoothstep(.25, .08, length(d));
+  d -= dir * dot(d, dir) * (1. - 1. / (1. + streak));
+  float size = max(.010 + .035 * k.y * k.y, smallest), q = length(d);
+  float level = texture(uSpec, vec2(h.x, .5)).r;
+  float light = 1.6 * smoothstep(size, size * .3, q) + .4 * size * size / (q * q + size * size);
+  // Highs: the largest stars grow the four rays of a telescope picture.
+  light += step(.72, k.y) * (.15 + 1.4 * uHigh) * (exp(-abs(d.x) * 14. - abs(d.y) * 160.) + exp(-abs(d.y) * 14. - abs(d.x) * 160.));
+  return mix(vec3(1.), pal(h.x), .75) * light * (.14 + .5 * level + 1.7 * level * level) * window;
+}
+// Flight through stars: sheets start far away, come closer and pass.
+vec3 flight(vec2 p, float px, float sheets, float speed, float streak) {
+  vec3 col = vec3(0.);
+  vec2 dir = p / max(length(p), 1e-4);
+  for (float i = 0.; i < sheets; i++) {
+    float go = i / sheets + uTravel * speed, t = fract(go), n = floor(go) * 5. + i;
+    float size = mix(13., .45, t), turn = n * 2.4;
+    float show = smoothstep(0., .3, t) * smoothstep(1., .88, t);
+    col += starSheet(rot(turn) * p * size + hash2(vec2(n, 9.)) * 40., rot(turn) * dir, n, streak * t, px * size, .8) * show;
+  }
+  return col;
+}`;
+
+// Warp: classic star flight. Bass is the throttle and stretches the stars into streaks.
+const WARP = STARS + `
+vec3 look(vec2 p, float r, float a, float px) {
+  p = rot(uTumble * .12) * p + .10 * vec2(sin(uMorph * .3), cos(uMorph * .23));
+  float haze = fbm(p * 1.3 + uDrift);
+  vec3 col = mix(pal(.95), pal(.6), haze) * haze * haze * .10;
+  col += flight(p, px, 12., 2.6, 1. + 12. * uBass * uBass);
+  float far = exp(-r * r / (.01 + .05 * uBass));
+  return col + mix(pal(.9), vec3(1.), .4) * far * (.06 + .28 * uBass);
+}`;
+
+// Nebula: slower flight through clouds of gas. Every cloud glows with its own pitch.
+const NEBULA = STARS + `
+vec3 look(vec2 p, float r, float a, float px) {
+  p = rot(uTumble * .10) * p;
+  vec3 col = vec3(0.);
+  for (float i = 0.; i < 4.; i++) {
+    float go = i / 4. + uTravel * .9, t = fract(go), n = floor(go) * 4. + i;
+    vec2 h = hash2(vec2(n, 4.));
+    vec2 x = rot(n * 1.9) * p * mix(3.0, .6, t) + h * 30.;
+    vec2 bend = vec2(noise(x * 1.1 + uMorph * .12), noise(x * 1.1 + 7. - uMorph * .10)) - .5;
+    float gas = fbm(x + bend * (1.3 + .9 * uMid));
+    float vein = 1. - abs(2. * fbm(x * 1.7 - bend * 2.) - 1.);
+    float show = smoothstep(0., .35, t) * smoothstep(1., .65, t);
+    float pitch = abs(2. * fract(n * .381 + .22 * gas) - 1.), level = texture(uSpec, vec2(pitch, .5)).r;
+    float body = smoothstep(.38, .82, gas);
+    col = mix(col, col * .55, body * show);                      // near gas dims what is behind it
+    col += pal(pitch) * body * show * (.16 + .5 * level + 1.0 * level * level) * (.55 + .9 * pow(vein, 5.));
+  }
+  col += flight(p, px, 7., 1.3, .5) * .9;
+  float core = exp(-r * r / (.03 + .14 * uBass));
+  return col + mix(pal(.2), pal(.5), core) * core * .5 * uBass;
+}`;
+
+// Galaxy: a turning spiral. Low notes light the middle, high notes the outer arms.
+const GALAXY = STARS + `
+vec3 look(vec2 p, float r, float a, float px) {
+  vec3 col = starSheet(p * 5. + uDrift * .5, vec2(1., 0.), 3., 0., px * 5., .7) * .7;
+  vec2 g = rot(.42 + .12 * sin(uMorph * .11)) * p / uZoom * .72;
+  g.y /= .50 + .14 * sin(uMorph * .17);
+  float R = length(g);
+  vec2 x = rot(-uTumble * .55) * g;
+  float dust = fbm(x * 3.2 + 5.), fine = fbm(x * 9.);
+  float phase = 2. * atan(x.y, x.x) + 3.7 * log(R + .05) + 1.8 * (dust - .5);
+  float arm = pow(.5 + .5 * cos(phase), 1.8);
+  float level = texture(uSpec, vec2(clamp(R / 1.6, .02, .98), .5)).r;
+  vec3 tint = pal(clamp(R / 1.35, 0., 1.));
+  float disc = exp(-R * 1.0) * smoothstep(1.9, .9, R);
+  col += tint * (arm * (.25 + 2.6 * fine * fine) + .05) * disc * (.8 + .9 * level + 2.0 * level * level);
+  col *= 1. - .7 * smoothstep(.45, .7, fbm(x * 5. + 20.)) * smoothstep(.1, .35, R);
+  float crowd = (.12 + 2.2 * arm) * smoothstep(2., .3, R);
+  col += starSheet(x * 9., vec2(1., 0.), 11., 0., px * 9., .95) * crowd * 3.5;
+  col += starSheet(x * 18. + 3., vec2(1., 0.), 12., 0., px * 18., .95) * crowd * 2.4;
+  float core = exp(-dot(g, g) / (.004 + .010 * uBass));
+  return col + mix(pal(.35), vec3(1.), .5) * core * (.35 + .7 * uBass);
+}`;
+
+// Tunnel: the demo-scene classic. Tiles light with their pitch, bass pulls you forward.
+const TUNNEL = `
+vec3 look(vec2 p, float r, float a, float px) {
+  vec2 x = p - .26 * vec2(sin(uMorph * .31), cos(uMorph * .23)) * exp(-r * 1.1);
+  float R = max(length(x), .001), deep = .55 / R;
+  float A = atan(x.y, x.x) / TAU + uTumble * .02 + .10 * deep * sin(uMorph * .19) / (1. + .15 * deep);
+  vec2 cell = vec2(A * 16., (deep + uTravel * 7.) * 2.4);
+  vec2 id = vec2(mod(floor(cell.x), 16.), floor(cell.y)), f = abs(fract(cell) - .5);
+  vec2 h = hash2(id + 3.);
+  float level = texture(uSpec, vec2(h.x, .5)).r;
+  float soft = clamp(px * 9. / R, 0., .3);
+  float edge = .5 - max(f.x, f.y);
+  float body = smoothstep(.03, .07 + soft, edge);
+  float rim = smoothstep(.20, .07, edge) * body;
+  vec3 c = pal(h.x);
+  vec3 col = c * body * (.07 + .3 * level + 1.5 * level * level) * (.55 + .6 * edge * 2.);
+  col += mix(c, vec3(1.), .35) * rim * (.04 + .55 * level);
+  col += pal(.85) * (1. - body) * (.03 + .55 * uHigh);
+  col *= smoothstep(.05, .55, R);
+  float end = exp(-R * R / (.008 + .05 * uBass));
+  return col + mix(pal(.1), pal(.5), end) * end * (.25 + 1.2 * uBass);
+}`;
+
+// Waves: the sound wave drawn as rings of light, with a warping echo as in MilkDrop.
+const WAVES = `
+float wave(float u) { return texture(uWave, vec2(u, .5)).r * 2. - 1.; }
+vec3 look(vec2 p, float r, float a, float px) {
+  vec3 col = vec3(0.);
+  for (float i = 0.; i < 3.; i++) {
+    float way = mod(i, 2.) < 1. ? 1. : -1.;
+    float u = way * a / TAU + i * .33 + uTumble * .05 * way;
+    float size = .22 + .27 * i + .07 * uBass, tall = .17 + .06 * i;
+    float slope = tall * (wave(u + .004) - wave(u - .004)) / (.008 * TAU * max(r, .1));
+    float d = abs(r - size - tall * wave(u)) / sqrt(1. + slope * slope);
+    float level = texture(uSpec, vec2(.12 + .33 * i, .5)).r;
+    vec3 c = pal(abs(2. * fract(.1 + i * .33 + uMorph * .16 + a / TAU * way) - 1.));
+    col += (mix(c, vec3(1.), .35) * smoothstep(.007 + px, .001, d) * 1.5 + c * .00012 / (d * d + .0006)) * (.45 + 1.0 * level);
+  }
+  // Highs: a ring of beads outside.
+  float n = 48., k = floor(a / TAU * n + .5);
+  vec2 b = (.98 + .05 * uBass) * vec2(cos(k * TAU / n), sin(k * TAU / n));
+  float lit = texture(uSpec, vec2(.5 + .48 * cos(k * TAU / n * 2.), .5)).r;
+  col += mix(pal(.8), vec3(1.), .4) * smoothstep(.017, .006, length(p - b)) * (.1 + .8 * lit + uHigh);
+  return col;
+}`;
+
+// Spectrum: the loudness of every pitch as a ring of lamps, low at the top and high at the bottom.
+const SPECTRUM = STARS + `
+vec3 look(vec2 p, float r, float a, float px) {
+  vec3 col = flight(p, px, 5., 1.6, 0.) * .35;
+  p = rot(.35 * sin(uMorph * .13)) * p;
+  float A = abs(atan(p.x, p.y)) / PI, n = 44.;
+  float i = min(floor(A * n), n - 1.), side = abs(A * n - i - .5) * PI / n * r;
+  float at = (i + .5) / n, level = texture(uSpec, vec2(at, .5)).r;
+  float hub = .33 + .06 * uBass, y = r - hub, tall = .015 + .60 * level;
+  float bar = smoothstep(px, -px, side - .34 * PI / n * r);
+  vec3 c = pal(at);
+  if (y > 0.) {
+    float lamp = floor(y / .032), f = abs(fract(y / .032) - .5);
+    float shape = bar * smoothstep(.42, .34, f);
+    float on = smoothstep(0., .02, tall - lamp * .032);
+    col = mix(col, vec3(0.), .6 * bar * step(y, .62));
+    col += c * shape * (on * (.55 + .9 * level) + .035 * step(y, .62));
+    col += mix(c, vec3(1.), .5) * bar * smoothstep(.008 + px, .0, abs(y - tall - .03)) * (.3 + level);
+    col += c * .10 * level * exp(-max(y - tall, 0.) * 14.);
+  } else {
+    // The lamps mirrored on the hub, and bass as a glowing heart.
+    float depth = -y / hub;
+    col = c * bar * step(depth, level * .55) * .30 * (1. - depth) + pal(.5) * .02;
+    col += mix(pal(.02), pal(.4), exp(-r * r * 30.)) * exp(-r * r / (.004 + .035 * uBass)) * (.25 + 1.1 * uBass);
+    col += mix(pal(.3), vec3(1.), .3) * smoothstep(.006 + px, 0., -y) * .6;
+  }
+  return col;
+}`;
+
+// Plate: sand on a vibrating metal plate (Chladni figures). The loudest pitch picks the figure.
+const PLATE = `
+float plate(vec2 m, vec2 x) {
+  x *= PI;
+  return cos(m.x * x.x) * cos(m.y * x.y) - cos(m.y * x.x) * cos(m.x * x.y);
+}
+float shake(vec2 x) { return mix(plate(uPlate.xy, x), plate(uPlate.zw, x), uPlateMix); }
+vec3 look(vec2 p, float r, float a, float px) {
+  const float SIZE = .55, GRAINS = 150.;
+  p = rot(uTumble * .06) * p / uZoom;
+  float here = abs(shake(p * SIZE));
+  float level = texture(uSpec, vec2(clamp(r * .55, .02, .98), .5)).r;
+  vec3 c = pal(clamp(r * .6, 0., 1.));
+  vec3 col = c * exp(-here * 11.) * (.12 + .5 * level);
+  col += pal(.85) * here * here * (.012 + .07 * uBass);
+  // Each grain sits still only where the plate is still.
+  for (float i = 0.; i < 2.; i++) {
+    vec2 g = p * GRAINS * (1. - .37 * i) + i * 9.3, id = floor(g), h = hash2(id + i * 31.);
+    vec2 at = id + .5 + (h - .5) * .5;
+    float still = exp(-abs(shake((at - i * 9.3) / (GRAINS * (1. - .37 * i)) * SIZE)) * (10. - 5. * uMid));
+    float grain = smoothstep(.36, .16, length(g - at)) * smoothstep(0., .12, still - h.y);
+    col += mix(c, vec3(1., .96, .9), .45) * grain * (.30 + .9 * level + (h.x > .8 ? 1.6 * uHigh : 0.));
+  }
+  return col;
+}`;
+
+// Hills: the last seconds of the spectrum as a landscape that rolls away under a sun.
+const HILLS = STARS + `
+vec3 look(vec2 p, float r, float a, float px) {
+  vec2 c = p - vec2(0., .44);
+  float sun = length(c), size = .27 + .07 * uBass;
+  vec3 col = mix(pal(.2), pal(.95), smoothstep(-.2, 1., p.y)) * .05;
+  col += starSheet(p * 5. + uDrift * .3, vec2(1., 0.), 3., 0., px * 5., .75) * .8 * smoothstep(size, size + .1, sun);
+  float cutout = smoothstep(.0, .012, abs(fract((c.y + .3) * 13.) - .5) - .05 - .35 * smoothstep(.08, -.28, c.y));
+  col += mix(pal(.05), pal(.45), smoothstep(-.25, .25, c.y)) * smoothstep(size, size - .008, sun) * mix(1., cutout, step(c.y, .05)) * (.55 + .5 * uBass);
+  col += pal(.2) * .22 * exp(-max(sun - size, 0.) * 5.) * (.5 + uBass);
+  vec3 glow = vec3(0.);
+  for (int k = 0; k < 30; k++) {
+    float age = float(k) + uHistAt.y, t = age / 30.;
+    float base = mix(-1.04, .20, 1. - pow(1. - t, 1.8));
+    float x = abs(p.x) * mix(.50, 1.35, t);
+    float v = texture(uHist, vec2(clamp(x * .52, .008, .99), (uHistAt.x - float(k) + .5) / 48.)).r;
+    float top = base + (v * v * .75 + v * .25) * mix(.46, .15, t) * smoothstep(2.3, 1.2, x);
+    float d = p.y - top;
+    vec3 tint = pal(clamp(x * .52, 0., 1.));
+    float line = smoothstep(.0055 * (1.2 - t) + px, 0., abs(d)) * (.35 + 1.3 * v) + .22 * exp(-abs(d) * 55.) * v;
+    vec3 lit = mix(tint, vec3(1.), .2) * line * (1. - .65 * t);
+    if (d < 0.) return glow + lit + tint * (.015 + .28 * v * exp(d * 11.)) * (1. - .7 * t);
+    glow += lit;
+  }
+  return col + glow;
+}`;
+
+// Shared by every scene, so that a scene change meets on one edge.
+const START = `
 void main() {
   vec2 p = (gl_FragCoord.xy * 2. - uRes) / min(uRes.x, uRes.y);
   float px = 2. / min(uRes.x, uRes.y);
-  float r = length(p);
-  float a = atan(p.y, p.x) + uTurn;
+  float r = length(p), r0 = max(r, 1e-4);
+  float a = atan(p.y, p.x), w = TAU / uMirrors;
 
   // Beats: a ring travels outward and bends the picture like a drop in water.
   vec4 d = r - uRipples * 1.25;
   vec4 ring = exp(-d * d * 55.) * exp(-uRipples * 1.5) * smoothstep(0., .06, uRipples);
-  float wave = dot(ring, vec4(1.));
-  r = max(0., r - .11 * dot(ring, vec4(1.) - 2. * smoothstep(-.1, .1, d)) - .05 * wave);
+  float wave_ = dot(ring, vec4(1.));
+  r = max(0., r - .11 * dot(ring, vec4(1.) - 2. * smoothstep(-.1, .1, d)) - .05 * wave_);
 
+  float edge = uIris.x * (1. + .13 * cos(PI * (a + uTurn) / w));
+  if ((r - edge) * uIris.y > 0.) discard;`;
+const END = `
+  col *= 1. + .55 * wave_;
+  col += pal(.45) * .5 * exp(-abs(r - edge) * 45.);
+  outColor = vec4(min(max(col, 0.), vec3(4.)), 1.);
+}`;
+const OPEN = START + `
+  vec3 col = look(p * r / r0, r, a, px);` + END;
+const MIRRORS = START + `
   // The mirrors: fold every direction into one wedge, then fold along its length.
-  float w = TAU / uMirrors;
-  a = mod(a, 2. * w);
+  a = mod(a + uTurn, 2. * w);
   a = min(a, 2. * w - a);
-  float edge = uIris.x * (1. + .13 * cos(PI * a / w));
-  if ((r - edge) * uIris.y > 0.) discard;
   vec2 q = r * vec2(cos(a), sin(a));
   const float L = 1.18;
   vec2 f = vec2(abs(mod(q.x + L, 2. * L) - L), q.y);
@@ -342,11 +582,26 @@ void main() {
   // Bass swells the whole object chamber; mids bend it.
   vec2 s = f / uZoom;
   s += (.03 + .10 * uMid) * sin(s.yx * vec2(5., 4.) + vec2(uMorph, -uMorph * .8));
-  vec3 col = look(q, s, r, a, w, px) * (1. + .55 * wave);
-  col += pal(.45) * .5 * exp(-abs(r - edge) * 45.);
-  outColor = vec4(min(col, vec3(4.)), 1.);
-}`;
-const SCENES = [['Glass', GLASS], ['Ink', INK], ['Lace', LACE], ['Crystal', CRYSTAL]];
+  vec3 col = look(q, s, r, a, w, px);` + END;
+
+// echo: how much of the picture stays behind and is carried outward.
+const SCENES = [
+  { name: 'Glass', group: 'Mirrors', code: GLASS + MIRRORS },
+  { name: 'Ink', group: 'Mirrors', code: INK + MIRRORS },
+  { name: 'Lace', group: 'Mirrors', code: LACE + MIRRORS },
+  { name: 'Crystal', group: 'Mirrors', code: CRYSTAL + MIRRORS },
+  { name: 'Warp', group: 'Stars', code: WARP + OPEN, echo: .25 },
+  { name: 'Nebula', group: 'Stars', code: NEBULA + OPEN },
+  { name: 'Galaxy', group: 'Stars', code: GALAXY + OPEN },
+  { name: 'Tunnel', group: 'Classics', code: TUNNEL + OPEN },
+  { name: 'Waves', group: 'Classics', code: WAVES + OPEN, echo: 1 },
+  { name: 'Spectrum', group: 'Classics', code: SPECTRUM + OPEN },
+  { name: 'Plate', group: 'Classics', code: PLATE + OPEN },
+  { name: 'Hills', group: 'Classics', code: HILLS + OPEN },
+];
+const GROUPS = ['Mirrors', 'Stars', 'Classics'];
+// The full round never shows two scenes of one group in a row.
+const ROUND = ['Glass', 'Warp', 'Waves', 'Lace', 'Galaxy', 'Tunnel', 'Ink', 'Nebula', 'Spectrum', 'Crystal', 'Plate', 'Warp', 'Hills'];
 
 // Pass 2: soft light trails that float outward. This also smooths sudden changes.
 const TRAIL = `#version 300 es
@@ -354,13 +609,14 @@ precision highp float;
 out vec4 outColor;
 uniform vec2 uRes;
 uniform sampler2D uScene, uPrev;
-uniform float uKeep, uPush, uTwist;
+uniform float uKeep, uPush, uTwist, uEcho, uFade;
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   vec2 p = (uv - .5) * uRes;
   float c = cos(uTwist), s = sin(uTwist);
   p = mat2(c, -s, s, c) * p * (1. - uPush);
-  outColor = vec4(mix(texture(uScene, uv).rgb, texture(uPrev, p / uRes + .5).rgb, uKeep), 1.);
+  vec3 now = texture(uScene, uv).rgb, old = texture(uPrev, p / uRes + .5).rgb;
+  outColor = vec4(mix(mix(now, old, uKeep), max(now, old * uFade), uEcho), 1.);
 }`;
 
 // Pass 3: glow, steady exposure, tone curve.
@@ -369,6 +625,7 @@ precision highp float;
 out vec4 outColor;
 uniform vec2 uRes, uTex;
 uniform sampler2D uScene, uTrail;
+uniform float uEcho;
 uniform float uTone;            // 1 = full color, 0 = pale and gentle
 vec3 blur(vec2 uv, float lod) {
   vec2 o = .5 * exp2(lod) / uTex;
@@ -377,7 +634,7 @@ vec3 blur(vec2 uv, float lod) {
 }
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
-  vec3 col = .72 * texture(uScene, uv).rgb + .28 * texture(uTrail, uv).rgb;
+  vec3 col = .72 * texture(uScene, uv).rgb + mix(.28, .62, uEcho) * texture(uTrail, uv).rgb;
   col += .08 * blur(uv, 1.) + .09 * blur(uv, 3.) + .07 * blur(uv, 4.5);
   // Overall brightness is held near one level, so loud moments do not flash the screen.
   float mean = dot(textureLod(uTrail, vec2(.5), 12.).rgb, vec3(.2126, .7152, .0722));
@@ -398,24 +655,48 @@ void main() {
 
 /* ---------- picture: WebGL ---------- */
 const canvas = $('view');
-let gl, progs, vao, specTex, scene, trails, deep, scale = 1;
+let gl, progs, vao, specTex, waveTex, histTex, parallel, scene, trails, deep, scale = 1;
 
-function program(frag) {
-  const p = gl.createProgram();
+// Start building a program; finish() waits for it and reports errors.
+function build(frag) {
+  const p = gl.createProgram(), shaders = [];
   for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, frag]]) {
     const s = gl.createShader(type);
-    gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s));
-    gl.attachShader(p, s);
+    gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); shaders.push(s);
   }
   gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p));
-  const u = {};
+  return { p, shaders, u: null };
+}
+function finish(prog) {
+  if (prog.u) return prog;
+  const { p } = prog;
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost())
+    throw new Error(prog.shaders.map(s => gl.getShaderInfoLog(s)).join('') || gl.getProgramInfoLog(p));
+  prog.u = {};
   for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) {
     const name = gl.getActiveUniform(p, i).name.replace('[0]', '');
-    u[name] = gl.getUniformLocation(p, name);
+    prog.u[name] = gl.getUniformLocation(p, name);
   }
-  return { p, u };
+  return prog;
+}
+const program = frag => finish(build(frag));
+// True when a scene can be drawn without making the picture stop.
+function ready(i) {
+  const made = progs.scenes[i] ??= build(SHARED + SCENES[i].code);
+  if (made.u) return true;
+  made.asked = (made.asked || 0) + 1;
+  if (parallel ? !gl.getProgramParameter(made.p, parallel.COMPLETION_STATUS_KHR) : made.asked < 60) return false;
+  finish(made);
+  return true;
+}
+function dataTexture(w, h) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, w, h);
+  for (const k of ['MIN_FILTER', 'MAG_FILTER']) gl.texParameteri(gl.TEXTURE_2D, gl['TEXTURE_' + k], gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, w === WAVE ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  return tex;
 }
 function target(w, h, mips) {
   const tex = gl.createTexture(), fbo = gl.createFramebuffer();
@@ -434,13 +715,11 @@ function setup() {
   gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL 2 is not available in this browser.');
   deep = !!gl.getExtension('EXT_color_buffer_float');
-  progs = { scenes: SCENES.map(([, look]) => program(SHARED + look + MIRRORS)), trail: program(TRAIL), finish: program(FINISH) };
+  parallel = gl.getExtension('KHR_parallel_shader_compile');
+  progs = { scenes: [], trail: program(TRAIL), finish: program(FINISH) };
+  for (const i of [stage.now, stage.old]) progs.scenes[i] ??= program(SHARED + SCENES[i].code);
   vao = gl.createVertexArray();
-  specTex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, specTex);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, BANDS, 1);
-  for (const k of ['MIN_FILTER', 'MAG_FILTER']) gl.texParameteri(gl.TEXTURE_2D, gl['TEXTURE_' + k], gl.LINEAR);
-  for (const k of ['WRAP_S', 'WRAP_T']) gl.texParameteri(gl.TEXTURE_2D, gl['TEXTURE_' + k], gl.CLAMP_TO_EDGE);
+  specTex = dataTexture(BANDS, 1); waveTex = dataTexture(WAVE, 1); histTex = dataTexture(BANDS, ROWS);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   scene = trails = null;
 }
@@ -471,7 +750,11 @@ function pass(prog, to, textures) {
 }
 
 /* ---------- listening ---------- */
-const BANDS = 64;
+const BANDS = 64, WAVE = 512, ROWS = 48;
+const waveBytes = new Uint8Array(WAVE).fill(128), wave = new Float32Array(WAVE);
+const history = { row: 0, part: 0, fresh: true };
+const sand = { modes: [1, 2, 2, 3], mix: 1, time: 0 };
+let samples, wavePeak = 0.1;
 const spectrum = new Float32Array(BANDS), specBytes = new Uint8Array(BANDS);
 const levels = { bass: 0, mid: 0, high: 0, beat: 0 };
 const ears = { bass: track(), mid: track(), high: track() };
@@ -497,6 +780,41 @@ function hear(ear, raw, dt) {
   ear.avg += (raw - ear.avg) * ease(0.9, dt);
   const v = 0.55 * Math.pow(raw / ear.peak, 2) + 1.9 * (raw - ear.avg) / ear.peak;
   return clamp(v * settings.sens) * clamp((raw - 0.03) / 0.06);
+}
+// One stretch of the sound wave, started at a rising zero so it stands still, with its ends joined.
+function traceWave(now, dt) {
+  const quiet = !source || silence > 5;
+  if (!quiet) {
+    samples ??= new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(samples);
+  }
+  let from = 0, top = 0.02;
+  if (!quiet) {
+    while (from < 700 && !(samples[from] <= 0 && samples[from + 1] > 0)) from++;
+    for (let i = 0; i < samples.length; i++) top = Math.max(top, Math.abs(samples[i]));
+    wavePeak = Math.max(top, wavePeak + (top - wavePeak) * ease(3, dt));
+  }
+  const join = 64, at = i => quiet
+    ? 0.35 * Math.sin(i / WAVE * 12 * Math.PI + now) * Math.sin(i / WAVE * 4 * Math.PI - now * 0.4)
+    : samples[from + i * 2] / wavePeak;
+  for (let i = 0; i < WAVE; i++) {
+    let v = at(i);
+    if (i >= WAVE - join) { const k = (i - WAVE + join) / join; v = v * (1 - k) + at(0) * k; }
+    wave[i] += (v - wave[i]) * ease(28, dt);
+    waveBytes[i] = 127.5 + 127 * clamp(wave[i] * settings.sens, -1, 1);
+  }
+}
+function keepPast(dt) {
+  history.part += dt * 11;
+  if (history.part >= 1) { history.part %= 1; history.row = (history.row + 1) % ROWS; history.fresh = true; }
+  // The plate moves to a new figure on a beat, picked by the loudest pitch.
+  sand.time += dt; sand.mix += (1 - sand.mix) * ease(2.2, dt);
+  if (sand.time > 6 || (sand.time > 1.9 && sinceBeat < 0.05)) {
+    let best = 0;
+    for (let i = 1; i < BANDS; i++) if (spectrum[i] > spectrum[best]) best = i;
+    const n = 1 + Math.floor(best / BANDS * 6), m = n + 1 + (sand.turn = ((sand.turn || 0) + 1) % 4);
+    sand.modes = [sand.modes[2], sand.modes[3], n, m]; sand.mix = 0; sand.time = 0;
+  }
 }
 function follow(key, value, dt, up, down) {
   levels[key] += (value - levels[key]) * ease(value > levels[key] ? up : down, dt);
@@ -571,7 +889,10 @@ function move(dt) {
 }
 function drawScene(which, now, radius, side) {
   const prog = progs.scenes[which], u = prog.u;
-  pass(prog, scene, { uSpec: specTex });
+  pass(prog, scene, { uSpec: specTex, uWave: waveTex, uHist: histTex });
+  gl.uniform2f(u.uHistAt, history.row, history.part);
+  gl.uniform4fv(u.uPlate, sand.modes);
+  gl.uniform1f(u.uPlateMix, sand.mix);
   gl.uniform2f(u.uIris, radius, side);
   gl.uniform1f(u.uTime, now % 3600);
   gl.uniform1f(u.uMirrors, settings.mirrors);
@@ -595,15 +916,25 @@ function draw(now, dt) {
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, specTex);
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BANDS, 1, gl.RED, gl.UNSIGNED_BYTE, specBytes);
+  if (history.fresh) {
+    gl.bindTexture(gl.TEXTURE_2D, histTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, history.row, BANDS, 1, gl.RED, gl.UNSIGNED_BYTE, specBytes);
+    history.fresh = false;
+  }
+  gl.bindTexture(gl.TEXTURE_2D, waveTex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WAVE, 1, gl.RED, gl.UNSIGNED_BYTE, waveBytes);
 
   if (stage.iris < 9) drawScene(stage.old, now, stage.iris, -1);
   drawScene(stage.now, now, stage.iris, 1);
 
   const u = progs.trail.u;
   pass(progs.trail, trails[1], { uScene: scene.tex, uPrev: trails[0].tex });
+  const e = stage.echo;
   gl.uniform1f(u.uKeep, Math.exp(-7 * dt));
-  gl.uniform1f(u.uPush, dt * (0.12 + 0.35 * levels.bass));
-  gl.uniform1f(u.uTwist, dt * motion.kick * 0.5);
+  gl.uniform1f(u.uFade, Math.exp(-2.6 * dt));
+  gl.uniform1f(u.uEcho, e);
+  gl.uniform1f(u.uPush, dt * (0.12 + 0.35 * levels.bass + e * (0.2 + 0.45 * levels.bass)));
+  gl.uniform1f(u.uTwist, dt * (motion.kick * 0.5 + e * (0.25 + 0.7 * levels.mid) * Math.sin(now * 0.21)));
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   trails.reverse();
   gl.activeTexture(gl.TEXTURE0);
@@ -612,13 +943,29 @@ function draw(now, dt) {
 
   pass(progs.finish, null, { uScene: scene.tex, uTrail: trails[0].tex });
   gl.uniform1f(progs.finish.u.uTone, tone);
+  gl.uniform1f(progs.finish.u.uEcho, stage.echo);
   gl.uniform2f(progs.finish.u.uTex, trails[0].w, trails[0].h);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
 /* ---------- scenes ---------- */
-// settings.scene: 0 = change with the song, 1.. = stay on that one.
-const stage = { now: Math.max(0, settings.scene - 1), old: 0, want: Math.max(0, settings.scene - 1), iris: 9, time: 0 };
+if (wanted.scene) {
+  const one = SCENES.findIndex(x => x.name.toLowerCase() === wanted.scene), some = GROUPS.findIndex(x => x.toLowerCase() === wanted.scene);
+  settings.scene = one >= 0 ? one + 1 : some >= 0 ? 101 + some : 0;
+}
+if (!(settings.scene >= 0 && settings.scene <= SCENES.length) && !GROUPS[settings.scene - 101]) settings.scene = 0;
+// settings.scene: 0 = go round all scenes, 101.. = round one group, 1.. = stay on that scene.
+const pool = () => settings.scene === 0 ? ROUND : SCENES.filter(x => x.group === GROUPS[settings.scene - 101]).map(x => x.name);
+const cycling = () => settings.scene === 0 || settings.scene > 100;
+const sceneNumber = name => SCENES.findIndex(x => x.name === name);
+let place = 0;                    // where we are in the round
+const firstScene = cycling() ? sceneNumber(pool()[0]) : settings.scene - 1;
+const stage = { now: firstScene, old: firstScene, want: firstScene, iris: 9, time: 0, echo: SCENES[firstScene].echo || 0 };
+function nextScene() {
+  const names = pool();
+  place = (place + 1) % names.length;
+  stage.want = sceneNumber(names[place]);
+}
 const song = { fast: [0, 0], slow: [0, 0] };
 function direct(dt) {
   stage.time += dt;
@@ -629,11 +976,14 @@ function direct(dt) {
   });
   const shift = song.shift = Math.abs(song.fast[0] - song.slow[0]) + Math.abs(song.fast[1] - song.slow[1]);
   const newPart = source && silence < 5 && stage.time > 14 && shift > 0.24;
-  if (settings.scene === 0 && stage.iris >= 9 && (newPart || stage.time > 40)) stage.want = (stage.now + 1) % SCENES.length;
+  if (cycling() && stage.iris >= 9 && stage.want === stage.now && (newPart || stage.time > 40)) nextScene();
+  stage.echo += ((SCENES[stage.now].echo || 0) - stage.echo) * ease(1.5, dt);
+  // Build the other scenes quietly while this one plays.
+  if (stage.iris >= 9) { const i = SCENES.findIndex((_, k) => !progs.scenes[k]?.u); if (i >= 0) ready(i); }
   if (stage.iris < 9) {
     stage.iris += dt * (0.35 + 0.75 * stage.iris);
     if (stage.iris > 2.7) stage.iris = 9;
-  } else if (stage.want !== stage.now) {
+  } else if (stage.want !== stage.now && ready(stage.want)) {
     stage.old = stage.now; stage.now = stage.want; stage.iris = 0; stage.time = 0;
     song.slow = [...song.fast];
   }
@@ -663,14 +1013,14 @@ function measure(t, ms) {
   if (t - mark < 5000) return;
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   infoEl.textContent = `${(count * 1000 / (t - mark)).toFixed(1)} frames/s, slowest ${worst.toFixed(0)} ms, ${late} of ${count} late (last 5 s)
-drawing ${canvas.width}x${canvas.height} (${Math.round(scale * 100)}%), ${beats} beats, ${SCENES[stage.now][0]}${settings.scene ? '' : ' (auto)'}, sound: ${source ? source.kind + (silence > 5 ? ', silent' : '') : 'none'}
+drawing ${canvas.width}x${canvas.height} (${Math.round(scale * 100)}%), ${beats} beats, ${SCENES[stage.now].name}${cycling() ? ' (cycling)' : ''}, sound: ${source ? source.kind + (silence > 5 ? ', silent' : '') : 'none'}
 bass ${levels.bass.toFixed(2)}  mids ${levels.mid.toFixed(2)}  highs ${levels.high.toFixed(2)}
 ${gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`;
   mark = t; count = worst = late = 0;
 }
 const meters = { bass: $('m-bass'), mid: $('m-mid'), high: $('m-high'), beat: $('m-beat') };
 function step(now, dt) {
-  listen(now, dt); move(dt); direct(dt); draw(now, dt);
+  listen(now, dt); traceWave(now, dt); keepPast(dt); move(dt); direct(dt); draw(now, dt);
 }
 function frame(t) {
   requestAnimationFrame(frame);
@@ -887,19 +1237,24 @@ function setPalette(i) {
   save();
 }
 function setScene(i) {
-  const n = SCENES.length + 1;
-  settings.scene = (i + n) % n;
-  if (settings.scene) stage.want = settings.scene - 1;
+  settings.scene = i;
+  if (cycling()) {
+    // Join the round where the picture already is, or start it from the top.
+    place = pool().indexOf(SCENES[stage.now].name);
+    if (place < 0) nextScene();
+  } else stage.want = i - 1;
   stage.time = 0;
-  document.querySelectorAll('#scenes button').forEach((b, k) => b.setAttribute('aria-pressed', k === settings.scene));
+  document.querySelectorAll('[data-scene]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.scene === settings.scene));
   save();
 }
-['Auto', ...SCENES.map(x => x[0])].forEach((name, i) => {
+function sceneButton(box, name, number, title) {
   const b = document.createElement('button');
-  b.textContent = name; b.onclick = () => setScene(i);
-  if (!i) b.title = 'Changes when the song changes';
-  $('scenes').append(b);
-});
+  b.textContent = name; b.dataset.scene = number; b.title = title; b.onclick = () => setScene(number);
+  $(box).append(b);
+}
+sceneButton('cycles', 'Everything', 0, 'Goes round all the scenes, changing with the song');
+GROUPS.forEach((g, i) => sceneButton('cycles', g, 101 + i, 'Goes round ' + SCENES.filter(x => x.group === g).map(x => x.name).join(', ')));
+SCENES.forEach((x, i) => sceneButton('scenes', x.name, i + 1, 'Stay on ' + x.name));
 setScene(settings.scene);
 PALETTES.forEach((p, i) => {
   const b = document.createElement('button');
@@ -937,7 +1292,7 @@ addEventListener('keydown', e => {
   if (k === 'f') toggleFull();
   else if (k === 'i') { infoEl.hidden = !infoEl.hidden; mark = 0; infoEl.textContent = 'Measuring for 5 seconds…'; }
   else if (k === 'c') setPalette(settings.palette + 1);
-  else if (k === 's') setScene(settings.scene + 1);
+  else if (k === 's') setScene((stage.want + 1) % SCENES.length + 1);
   else if (k === 'arrowup') setMirrors(settings.mirrors + 2);
   else if (k === 'arrowdown') setMirrors(settings.mirrors - 2);
 });
@@ -966,7 +1321,7 @@ try {
   console.error(e);
 }
 // For checks from the browser console.
-window.kaleidoscope = { get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
+window.kaleidoscope = { SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
   get beats() { return beats; }, get frameMs() { return frameMs; }, get scale() { return scale; }, get gl() { return gl; } };
 </script>
 </body>
