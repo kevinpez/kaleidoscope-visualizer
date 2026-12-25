@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kaleidoscope</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-8 -8 16 16'%3E%3Cpath fill='%23d9304c' d='M0 0 0-8 7-4z'/%3E%3Cpath fill='%23f2a71b' d='M0 0 7-4 7 4z'/%3E%3Cpath fill='%23119a72' d='M0 0 7 4 0 8z'/%3E%3Cpath fill='%231f58d6' d='M0 0 0 8-7 4z'/%3E%3Cpath fill='%23f2a71b' d='M0 0-7 4-7-4z'/%3E%3Cpath fill='%23119a72' d='M0 0-7-4 0-8z'/%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: dark;
+    --ink: #f4eee4; --soft: #b9b0a4; --panel: rgba(16, 13, 18, .86);
+    --line: rgba(244, 238, 228, .18); --accent: #f2b33d;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: #08060a; overflow: hidden; }
+  body { font: 15px/1.35 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  body.idle { cursor: none; }
+
+  #bar {
+    position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+    width: max-content; max-width: calc(100vw - 24px); max-height: calc(100vh - 32px); overflow: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px; display: grid; gap: 14px;
+    transition: opacity .35s, transform .35s;
+  }
+  body.idle #bar { opacity: 0; transform: translate(-50%, 12px); pointer-events: none; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
+  .group { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  label, .name { color: var(--soft); }
+  label { display: flex; align-items: center; gap: 9px; }
+  output { color: var(--ink); min-width: 1.6em; font-variant-numeric: tabular-nums; }
+  button {
+    font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line);
+    border-radius: 6px; min-height: 36px; padding: 6px 13px; cursor: pointer; white-space: nowrap;
+  }
+  button:hover { border-color: var(--soft); }
+  button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #1b1206; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type=range] { width: 108px; accent-color: var(--accent); height: 28px; margin: 0; }
+  .swatch { width: 44px; min-height: 28px; padding: 0; overflow: hidden; }
+  .swatch[aria-pressed="true"] { border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: 1px; }
+  #status { min-height: 1.35em; max-width: 60ch; }
+  #status.bad { color: #ffb4a2; }
+  .meters { display: flex; gap: 14px; margin-left: auto; color: var(--soft); font-size: 13px; }
+  .meter { display: grid; gap: 4px; width: 46px; }
+  .meter i { display: block; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .meter b { display: block; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); }
+  #fatal { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; }
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="Kaleidoscope picture that moves with the sound"></canvas>
+<div id="fatal" hidden></div>
+
+<section id="bar" aria-label="Controls">
+  <div class="row">
+    <div class="group" id="sources">
+      <button data-source="demo" aria-pressed="false">Play demo sound</button>
+      <button data-source="mic" aria-pressed="false">Microphone</button>
+      <button data-source="file" aria-pressed="false">Audio file…</button>
+      <button data-source="share" aria-pressed="false">Tab or computer sound</button>
+    </div>
+    <div class="meters" aria-hidden="true">
+      <span class="meter">Bass<i><b id="m-bass"></b></i></span>
+      <span class="meter">Mids<i><b id="m-mid"></b></i></span>
+      <span class="meter">Highs<i><b id="m-high"></b></i></span>
+      <span class="meter">Beat<i><b id="m-beat"></b></i></span>
+    </div>
+  </div>
+  <div class="row">
+    <label>Mirrors <input id="mirrors" type="range" min="4" max="24" step="2"><output id="mirrors-out"></output></label>
+    <div class="group" id="palettes" role="group" aria-label="Colors"><span class="name">Colors</span></div>
+    <label>Sensitivity <input id="sens" type="range" min="0.3" max="2.5" step="0.1"></label>
+    <label id="vol-label">Volume <input id="vol" type="range" min="0" max="1" step="0.02"></label>
+    <button id="full">Full screen</button>
+  </div>
+  <div id="status" role="status">Choose a sound to begin. You can also drop an audio file on the picture.</div>
+  <input id="file" type="file" accept="audio/*,video/mp4,video/webm" hidden>
+</section>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+
+/* ---------- settings ---------- */
+// Five colors each, ordered from the lowest pitch to the highest.
+const PALETTES = [
+  { name: 'Stained glass', c: ['#d81f3f', '#f28a12', '#f7cf3c', '#0d9b6c', '#1d4fe0'] },
+  { name: 'Ember',         c: ['#7a0f2b', '#d62f1c', '#f77a1a', '#ffc247', '#ffeec2'] },
+  { name: 'Lagoon',        c: ['#123a8c', '#0a7fb8', '#12b5a4', '#8fe06a', '#f3f5a8'] },
+  { name: 'Orchid',        c: ['#3b1a9e', '#8c22c4', '#e0318f', '#ff8a7a', '#ffd9a8'] },
+  { name: 'Moonstone',     c: ['#2b3f63', '#5f86a8', '#a9c6cf', '#e6dfcf', '#d9a679'] },
+];
+const settings = { mirrors: 12, palette: 0, sens: 1, vol: 0.7 };
+try {
+  const saved = JSON.parse(localStorage.getItem('kaleidoscope') || '{}');
+  for (const k in settings) if (Number.isFinite(saved[k])) settings[k] = saved[k];
+} catch { /* storage can be blocked; defaults are fine */ }
+settings.palette = clamp(Math.round(settings.palette), 0, PALETTES.length - 1);
+settings.mirrors = clamp(Math.round(settings.mirrors / 2) * 2, 4, 24);
+const save = () => { try { localStorage.setItem('kaleidoscope', JSON.stringify(settings)); } catch {} };
+
+/* ---------- picture: shaders ---------- */
+const VERT = `#version 300 es
+void main() {
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+// Pass 1: glass pieces seen through the mirrors.
+const SCENE = `#version 300 es
+precision highp float;
+out vec4 outColor;
+uniform vec2 uRes;
+uniform float uTime, uMirrors, uTurn, uTumble, uMorph, uZoom, uBass, uMid, uHigh;
+uniform vec2 uDrift;
+uniform vec4 uRipples;          // age of the last four beats, in seconds
+uniform vec3 uPal[5];
+uniform sampler2D uSpec;        // loudness by pitch, low to high
+const float TAU = 6.2831853;
+
+vec2 hash2(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.xx + q.yz) * q.zy);
+}
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+vec3 pal(float t) {
+  t = clamp(t, 0., 1.) * 4.;
+  int i = int(min(floor(t), 3.));
+  return mix(uPal[i], uPal[i + 1], smoothstep(0., 1., t - float(i)));
+}
+
+// One sheet of broken glass. Every piece is tuned to one pitch and lights with it.
+vec3 glass(vec2 x, float seed, float px, float keep) {
+  vec2 n = floor(x), f = fract(x), mg = vec2(0.), mr = vec2(0.);
+  float md = 8.;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 g = vec2(i, j), h = hash2(n + g + seed);
+    vec2 r = g + .5 + .36 * sin(uMorph * (.6 + h.y) + TAU * h) - f;
+    float d = dot(r, r);
+    if (d < md) { md = d; mr = r; mg = g; }
+  }
+  float edge = 8.;
+  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
+    if (abs(i) + abs(j) == 4) continue;
+    vec2 g = mg + vec2(i, j), h = hash2(n + g + seed);
+    vec2 r = g + .5 + .36 * sin(uMorph * (.6 + h.y) + TAU * h) - f;
+    vec2 d = r - mr;
+    if (dot(d, d) > 1e-5) edge = min(edge, dot(.5 * (mr + r), normalize(d)));
+  }
+  vec2 id = hash2(n + mg + seed + 17.);
+  vec2 id2 = hash2(n + mg + seed + 71.);
+  if (id2.x > keep) return vec3(0.);
+  float level = texture(uSpec, vec2(id.x, .5)).r;
+  vec2 dir = vec2(cos(TAU * id.y), sin(TAU * id.y));
+  float facet = .62 + .55 * dot(mr, dir) + .16 * step(0., dot(mr, dir.yx * vec2(1., -1.)));
+  facet *= .84 + .16 * smoothstep(.0, .02 + px, abs(edge - .2) - .012) + .10 * step(.2, edge);
+  float body = smoothstep(.012, .03 + px, edge);
+  float bevel = smoothstep(.13, .03, edge) * body;
+  vec3 c = pal(id.x);
+  vec3 lit = c * (.10 + 1.55 * level * level + .25 * level);
+  return lit * facet * body + mix(c, vec3(1.), .35) * bevel * (.05 + .55 * level);
+}
+
+void main() {
+  vec2 p = (gl_FragCoord.xy * 2. - uRes) / min(uRes.x, uRes.y);
+  float px = 2. / min(uRes.x, uRes.y);
+  float r = length(p);
+  float a = atan(p.y, p.x) + uTurn;
+
+  // Beats: a ring travels outward and bends the picture like a drop in water.
+  vec4 d = r - uRipples * 1.25;
+  vec4 ring = exp(-d * d * 55.) * exp(-uRipples * 1.5) * smoothstep(0., .06, uRipples);
+  float wave = dot(ring, vec4(1.));
+  r = max(0., r - .11 * dot(ring, vec4(1.) - 2. * smoothstep(-.1, .1, d)) - .05 * wave);
+
+  // The mirrors: fold every direction into one wedge, then fold along its length.
+  float w = TAU / uMirrors;
+  a = mod(a, 2. * w);
+  a = min(a, 2. * w - a);
+  vec2 q = r * vec2(cos(a), sin(a));
+  const float L = 1.18;
+  q.x = abs(mod(q.x + L, 2. * L) - L);
+
+  // Bass swells the whole object chamber; mids tumble and bend it.
+  vec2 s = q / uZoom;
+  s += (.03 + .10 * uMid) * sin(s.yx * vec2(5., 4.) + vec2(uMorph, -uMorph * .8));
+  vec2 pivot = vec2(.55, .16);
+  vec2 big = rot(uTumble) * (s - pivot) * 3.5 + uDrift;
+  vec2 small = rot(-uTumble * 1.4) * (s - pivot) * 7.5 - uDrift * 1.7;
+  vec3 col = glass(big, 0., px * 3.5, .86);
+  col += .75 * glass(small, 40., px * 7.5, .42);
+
+  // Bass: a flower opens in the middle.
+  float petal = .5 + .5 * cos(TAU * .5 * a / w);
+  float open = .10 + .30 * uBass;
+  for (int i = 0; i < 3; i++) {
+    float k = float(i);
+    float shape = mix(petal, 1. - petal, mod(k, 2.));
+    float size = open * (1. - .27 * k) * (.55 + .45 * shape);
+    float in_ = smoothstep(size, size - .012 - px, r);
+    float rim = exp(-abs(r - size) * 90.);
+    vec3 c = pal(.05 + .22 * k);
+    vec3 fill = c * (.22 + .75 * uBass) * (.35 + .65 * r / size);
+    col = mix(col, fill, in_ * .82) + mix(c, vec3(1.), .4) * rim * (.12 + .5 * uBass);
+  }
+
+  // Highs: small glints scattered over the glass.
+  vec2 gq = s * 11. + uDrift * .6;
+  vec2 gi = floor(gq), gh = hash2(gi + 5.);
+  vec2 gp = fract(gq) - .5 - (gh - .5) * .5;
+  float tw = pow(.5 + .5 * sin(uTime * (1.5 + 3. * gh.x) + TAU * gh.y), 6.);
+  float star = .0035 / (abs(gp.x) * abs(gp.y) * 6. + dot(gp, gp) + .0016) * smoothstep(.25, .05, length(gp));
+  col += mix(pal(.75 + .25 * gh.y), vec3(1.), .6) * star * tw * step(.45, gh.x) * uHigh * 1.5;
+
+  col *= 1. + .55 * wave;
+  outColor = vec4(min(col, vec3(4.)), 1.);
+}`;
+
+// Pass 2: soft light trails that float outward. This also smooths sudden changes.
+const TRAIL = `#version 300 es
+precision highp float;
+out vec4 outColor;
+uniform vec2 uRes;
+uniform sampler2D uScene, uPrev;
+uniform float uKeep, uPush, uTwist;
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec2 p = (uv - .5) * uRes;
+  float c = cos(uTwist), s = sin(uTwist);
+  p = mat2(c, -s, s, c) * p * (1. - uPush);
+  outColor = vec4(mix(texture(uScene, uv).rgb, texture(uPrev, p / uRes + .5).rgb, uKeep), 1.);
+}`;
+
+// Pass 3: glow, steady exposure, tone curve.
+const FINISH = `#version 300 es
+precision highp float;
+out vec4 outColor;
+uniform vec2 uRes, uTex;
+uniform sampler2D uScene, uTrail;
+vec3 blur(vec2 uv, float lod) {
+  vec2 o = .5 * exp2(lod) / uTex;
+  return .25 * (textureLod(uTrail, uv + o, lod).rgb + textureLod(uTrail, uv - o, lod).rgb
+    + textureLod(uTrail, uv + vec2(o.x, -o.y), lod).rgb + textureLod(uTrail, uv + vec2(-o.x, o.y), lod).rgb);
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec3 col = .72 * texture(uScene, uv).rgb + .28 * texture(uTrail, uv).rgb;
+  col += .08 * blur(uv, 1.) + .09 * blur(uv, 3.) + .07 * blur(uv, 4.5);
+  // Overall brightness is held near one level, so loud moments do not flash the screen.
+  float mean = dot(textureLod(uTrail, vec2(.5), 12.).rgb, vec3(.2126, .7152, .0722));
+  col *= clamp(.46 / (mean + .10), .6, 2.4);
+  col = 1. - exp(-1.7 * col);
+  float grey = dot(col, vec3(.2126, .7152, .0722));
+  col = max(mix(vec3(grey), col, 1.3), 0.);
+  vec2 p = (gl_FragCoord.xy * 2. - uRes) / max(uRes.x, uRes.y);
+  col *= 1. - .38 * smoothstep(.45, 1.35, length(p));
+  float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  outColor = vec4(pow(col, vec3(1. / 1.35)) + (n - .5) / 255., 1.);
+}`;
+
+/* ---------- picture: WebGL ---------- */
+const canvas = $('view');
+let gl, progs, vao, specTex, scene, trails, deep, scale = 1;
+
+function program(frag) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, frag]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p));
+  const u = {};
+  for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) {
+    const name = gl.getActiveUniform(p, i).name.replace('[0]', '');
+    u[name] = gl.getUniformLocation(p, name);
+  }
+  return { p, u };
+}
+function target(w, h, mips) {
+  const tex = gl.createTexture(), fbo = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, mips ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, deep ? gl.R11F_G11F_B10F : gl.RGBA8, w, h);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  return { tex, fbo, w, h };
+}
+function setup() {
+  gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' });
+  if (!gl) throw new Error('WebGL 2 is not available in this browser.');
+  deep = !!gl.getExtension('EXT_color_buffer_float');
+  progs = { scene: program(SCENE), trail: program(TRAIL), finish: program(FINISH) };
+  vao = gl.createVertexArray();
+  specTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, specTex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, BANDS, 1);
+  for (const k of ['MIN_FILTER', 'MAG_FILTER']) gl.texParameteri(gl.TEXTURE_2D, gl['TEXTURE_' + k], gl.LINEAR);
+  for (const k of ['WRAP_S', 'WRAP_T']) gl.texParameteri(gl.TEXTURE_2D, gl['TEXTURE_' + k], gl.CLAMP_TO_EDGE);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  scene = trails = null;
+}
+function resize() {
+  const ratio = Math.min(devicePixelRatio || 1, 2);
+  // Never draw more than about 1.8 million points; more is hard to see in moving glass.
+  const cap = Math.min(1, Math.sqrt(1.8e6 / Math.max(1, innerWidth * innerHeight * ratio * ratio)));
+  const w = Math.max(2, Math.round(innerWidth * ratio * cap * scale));
+  const h = Math.max(2, Math.round(innerHeight * ratio * cap * scale));
+  if (scene && canvas.width === w && canvas.height === h) return;
+  canvas.width = w; canvas.height = h;
+  if (scene) for (const t of [scene, ...trails]) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fbo); }
+  scene = target(w, h, false);
+  const tw = Math.ceil(w / 2), th = Math.ceil(h / 2);   // trails are soft, half size is enough
+  trails = [target(tw, th, true), target(tw, th, true)];
+}
+function pass(prog, to, textures) {
+  const w = to ? to.w : canvas.width, h = to ? to.h : canvas.height;
+  gl.useProgram(prog.p);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, to ? to.fbo : null);
+  gl.viewport(0, 0, w, h);
+  gl.uniform2f(prog.u.uRes, w, h);
+  Object.entries(textures).forEach(([name, tex], i) => {
+    gl.activeTexture(gl.TEXTURE0 + i);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(prog.u[name], i);
+  });
+}
+
+/* ---------- listening ---------- */
+const BANDS = 64;
+const spectrum = new Float32Array(BANDS), specBytes = new Uint8Array(BANDS);
+const levels = { bass: 0, mid: 0, high: 0, beat: 0 };
+const ears = { bass: track(), mid: track(), high: track() };
+let ctx, analyser, bins, specPeak = 0.3, lowAvg = 0, lowDev = 0.02, lastLow = 0, sinceBeat = 9;
+let source = null;               // { kind, stop }
+let beats = 0;
+function track() { return { peak: 0.25, avg: 0 }; }
+
+function resetEars() {
+  for (const k in ears) ears[k] = track();
+  specPeak = 0.3; lowAvg = 0; lowDev = 0.02; lastLow = 0; sinceBeat = 9;
+}
+function meanOf(lo, hi) {
+  const hz = ctx.sampleRate / analyser.fftSize;
+  const a = Math.max(1, Math.floor(lo / hz)), b = Math.min(bins.length - 1, Math.max(a, Math.ceil(hi / hz)));
+  let sum = 0;
+  for (let i = a; i <= b; i++) sum += bins[i];
+  return sum / (b - a + 1) / 255;
+}
+// Follows the loudness of the source, so quiet and loud music both fill the range.
+function hear(ear, raw, dt) {
+  ear.peak = Math.max(raw, ear.peak + (0.16 - ear.peak) * ease(0.10, dt));
+  ear.avg += (raw - ear.avg) * ease(0.9, dt);
+  const v = 0.55 * Math.pow(raw / ear.peak, 2) + 1.9 * (raw - ear.avg) / ear.peak;
+  return clamp(v * settings.sens) * clamp((raw - 0.03) / 0.06);
+}
+function follow(key, value, dt, up, down) {
+  levels[key] += (value - levels[key]) * ease(value > levels[key] ? up : down, dt);
+}
+function listen(now, dt) {
+  sinceBeat += dt;
+  if (!source) {
+    // Nothing chosen yet: slow drifting light, so the first screen is alive.
+    for (let i = 0; i < BANDS; i++) {
+      const v = 0.42 + 0.3 * Math.sin(now * 0.5 + i * 0.33) * Math.sin(now * 0.23 - i * 0.12);
+      spectrum[i] += (v - spectrum[i]) * ease(2, dt);
+    }
+    follow('bass', 0.3 + 0.12 * Math.sin(now * 0.6), dt, 2, 2);
+    follow('mid', 0.15, dt, 2, 2); follow('high', 0.25, dt, 2, 2); follow('beat', 0, dt, 2, 6);
+    return;
+  }
+  analyser.getByteFrequencyData(bins);
+  follow('bass', hear(ears.bass, meanOf(35, 150), dt), dt, 26, 6);
+  follow('mid', hear(ears.mid, meanOf(300, 2200), dt), dt, 16, 5);
+  follow('high', hear(ears.high, meanOf(5000, 13000), dt), dt, 30, 8);
+
+  let top = 0;
+  for (let i = 0; i < BANDS; i++) {
+    const lo = 45 * Math.pow(220, i / BANDS), hi = 45 * Math.pow(220, (i + 1) / BANDS);
+    const raw = meanOf(lo, hi) * (0.8 + 0.7 * i / BANDS);
+    top = Math.max(top, raw);
+    const v = clamp(Math.pow(raw / specPeak, 1.7) * settings.sens) * clamp((raw - 0.03) / 0.06);
+    spectrum[i] += (v - spectrum[i]) * ease(v > spectrum[i] ? 20 : 4.5, dt);
+  }
+  specPeak = Math.max(top, specPeak + (0.2 - specPeak) * ease(0.12, dt));
+
+  // A beat is a jump in low sound that stands out from the last seconds.
+  const low = meanOf(35, 130), rise = Math.max(0, low - lastLow);
+  if (rise > lowAvg + (2.2 / settings.sens) * lowDev + 0.035 && low > 0.2 && sinceBeat > 0.34) beat();
+  lowAvg += (rise - lowAvg) * ease(1.2, dt);
+  lowDev += (Math.abs(rise - lowAvg) - lowDev) * ease(1.2, dt);
+  lastLow += (low - lastLow) * ease(30, dt);
+  levels.beat *= Math.exp(-5 * dt);
+}
+
+/* ---------- movement ---------- */
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const motion = { turn: 0, kick: 0, tumble: 0.4, morph: 3, zoom: 1, dx: 2.3, dy: 7.1, side: 1 };
+const ripples = [9, 9, 9, 9];
+let colors = PALETTES[settings.palette].c.map(rgb);
+
+function rgb(hex) {     // screen color to the light values the shader mixes
+  return [1, 3, 5].map(i => Math.pow(parseInt(hex.slice(i, i + 2), 16) / 255, 1.8));
+}
+function beat() {
+  sinceBeat = 0; beats++; levels.beat = 1;
+  ripples.pop(); ripples.unshift(0);
+  if (beats % 8 === 0) motion.side *= -1;
+  motion.kick += motion.side * 0.55;
+}
+function move(dt) {
+  const m = calm.matches ? 0.4 : 1;
+  motion.kick *= Math.exp(-3.5 * dt);
+  motion.turn += m * dt * (0.035 * motion.side + motion.kick);
+  motion.tumble += m * dt * (0.05 + 0.75 * levels.mid);
+  motion.morph += m * dt * (0.22 + 1.3 * levels.mid);
+  motion.dx += m * dt * 0.05; motion.dy += m * dt * 0.032;
+  motion.zoom += (1 + 0.36 * m * levels.bass - motion.zoom) * ease(14, dt);
+  for (let i = 0; i < 4; i++) ripples[i] = Math.min(9, ripples[i] + dt);
+  const goal = PALETTES[settings.palette].c;
+  colors.forEach((c, i) => rgb(goal[i]).forEach((v, k) => { c[k] += (v - c[k]) * ease(3, dt); }));
+}
+function draw(now, dt) {
+  resize();
+  gl.bindVertexArray(vao);
+  for (let i = 0; i < BANDS; i++) specBytes[i] = 255 * clamp(spectrum[i]);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, specTex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BANDS, 1, gl.RED, gl.UNSIGNED_BYTE, specBytes);
+
+  let u = progs.scene.u;
+  pass(progs.scene, scene, { uSpec: specTex });
+  gl.uniform1f(u.uTime, now % 3600);
+  gl.uniform1f(u.uMirrors, settings.mirrors);
+  gl.uniform1f(u.uTurn, motion.turn % (2 * Math.PI));
+  gl.uniform1f(u.uTumble, motion.tumble);
+  gl.uniform1f(u.uMorph, motion.morph);
+  gl.uniform1f(u.uZoom, motion.zoom);
+  gl.uniform1f(u.uBass, levels.bass);
+  gl.uniform1f(u.uMid, levels.mid);
+  gl.uniform1f(u.uHigh, levels.high);
+  gl.uniform2f(u.uDrift, motion.dx, motion.dy);
+  gl.uniform4fv(u.uRipples, ripples);
+  gl.uniform3fv(u.uPal, colors.flat());
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  u = progs.trail.u;
+  pass(progs.trail, trails[1], { uScene: scene.tex, uPrev: trails[0].tex });
+  gl.uniform1f(u.uKeep, Math.exp(-7 * dt));
+  gl.uniform1f(u.uPush, dt * (0.12 + 0.35 * levels.bass));
+  gl.uniform1f(u.uTwist, dt * motion.kick * 0.5);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  trails.reverse();
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, trails[0].tex);
+  gl.generateMipmap(gl.TEXTURE_2D);
+
+  pass(progs.finish, null, { uScene: scene.tex, uTrail: trails[0].tex });
+  gl.uniform2f(progs.finish.u.uTex, trails[0].w, trails[0].h);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+/* ---------- main loop ---------- */
+let last = 0, frameMs = 16.7, slow = 0, trial = null, tuned = false;
+// Lower the drawing size when the graphics cannot keep up; undo it if that did not help.
+function keepSmooth(ms) {
+  if (ms > 100 || document.hidden) { slow = 0; return; }
+  frameMs += (ms - frameMs) * 0.03;
+  if (tuned) return;
+  slow = frameMs > 21 ? slow + 1 : 0;
+  if (slow < 100) return;
+  slow = 0;
+  if (trial && frameMs > trial.ms * 0.93) { scale = trial.scale; tuned = true; return; }
+  if (scale <= 0.45) { tuned = true; return; }
+  trial = { ms: frameMs, scale };
+  scale = Math.max(0.45, scale * 0.8);
+}
+const meters = { bass: $('m-bass'), mid: $('m-mid'), high: $('m-high'), beat: $('m-beat') };
+function step(now, dt) {
+  listen(now, dt); move(dt); draw(now, dt);
+}
+function frame(t) {
+  requestAnimationFrame(frame);
+  if (gl.isContextLost()) return;
+  const ms = t - last; last = t;
+  keepSmooth(ms);
+  step(t / 1000, clamp(ms / 1000, 0.001, 0.05));
+  if (!document.body.classList.contains('idle'))
+    for (const k in meters) meters[k].style.transform = `scaleX(${levels[k].toFixed(3)})`;
+}
+
+/* ---------- sound sources ---------- */
+const statusEl = $('status');
+let request = 0, demoBuffer = null, volume = null;
+function say(text, bad = false) { statusEl.textContent = text; statusEl.classList.toggle('bad', bad); }
+
+async function audioReady() {
+  if (!ctx) {
+    ctx = new AudioContext();
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.3;
+    analyser.minDecibels = -88; analyser.maxDecibels = -18;
+    bins = new Uint8Array(analyser.frequencyBinCount);
+    volume = ctx.createGain(); volume.gain.value = settings.vol ** 2;
+    volume.connect(ctx.destination);
+  }
+  await ctx.resume();
+}
+function stopSource() {
+  if (source) { const s = source; source = null; s.stop(); }
+  markSource();
+}
+function markSource() {
+  for (const b of document.querySelectorAll('[data-source]')) {
+    const on = source?.kind === b.dataset.source;
+    b.setAttribute('aria-pressed', on);
+    if (b.dataset.source === 'demo') b.textContent = on ? 'Stop demo sound' : 'Play demo sound';
+  }
+  $('vol-label').hidden = !!source && !['demo', 'file'].includes(source.kind);
+  wake();
+}
+function begin(kind, stop, text) {
+  stopSource(); resetEars();
+  source = { kind, stop };
+  markSource(); say(text); stayAwake();
+}
+const explain = {
+  NotAllowedError: 'Permission was not given, so no sound is coming in. Choose the source again to retry.',
+  NotFoundError: 'No microphone was found on this computer.',
+  NotReadableError: 'Another program is using the microphone, or the system blocked it.',
+};
+async function choose(kind, file) {
+  const mine = ++request;
+  if (!file && source?.kind === kind && kind !== 'file') { stopSource(); say('Stopped. Choose a sound to begin.'); return; }
+  try {
+    if (kind === 'file' && !file) { $('file').click(); return; }
+    if (kind === 'demo') {
+      say('Making the demo sound…');
+      await audioReady();
+      demoBuffer ??= await makeDemo(ctx.sampleRate);
+      if (mine !== request) return;
+      const node = ctx.createBufferSource();
+      node.buffer = demoBuffer; node.loop = true;
+      node.connect(analyser); node.connect(volume); node.start();
+      begin(kind, () => { node.stop(); node.disconnect(); }, 'Playing the demo sound.');
+    } else if (kind === 'file') {
+      await audioReady();
+      const url = URL.createObjectURL(file), el = new Audio(url);
+      el.loop = true;
+      const close = () => { el.pause(); el.removeAttribute('src'); el.load(); URL.revokeObjectURL(url); };
+      try { await el.play(); }
+      catch (e) { close(); throw new Error(`This browser cannot play “${file.name}”.`); }
+      if (mine !== request) { close(); return; }
+      const node = ctx.createMediaElementSource(el);
+      node.connect(analyser); node.connect(volume);
+      begin(kind, () => { node.disconnect(); close(); }, `Playing ${file.name}`);
+    } else {
+      const md = navigator.mediaDevices;
+      if (!md) throw new Error('The browser only allows this on localhost or https. Open the page with start.cmd.');
+      const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+      if (kind === 'share' && !md.getDisplayMedia) throw new Error('This browser cannot share tab or computer sound. Try Chrome or Edge.');
+      if (kind === 'share') say('Pick a tab or your whole screen, and turn on the “share audio” switch.');
+      const ready = audioReady();          // both need the click, so start them together
+      const stream = kind === 'mic'
+        ? await md.getUserMedia({ audio: raw })
+        : await md.getDisplayMedia({ video: true, audio: raw, systemAudio: 'include' });
+      const close = () => stream.getTracks().forEach(t => t.stop());
+      await ready;
+      if (mine !== request) { close(); return; }
+      if (!stream.getAudioTracks().length) {
+        close();
+        throw new Error('That share has no sound. Pick it again and turn on the “share audio” switch.');
+      }
+      const node = ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
+      node.connect(analyser);              // not to the speakers: that would echo
+      begin(kind, () => { node.disconnect(); close(); },
+        kind === 'mic' ? 'Listening to the microphone.' : 'Listening to the shared sound.');
+      const mineNow = source;
+      stream.getAudioTracks()[0].addEventListener('ended', () => {
+        if (source === mineNow) { stopSource(); say('The sound source ended. Choose another one.'); }
+      });
+    }
+  } catch (e) {
+    if (mine === request) say(explain[e.name] || e.message, true);
+  }
+}
+
+// The built-in piece: 16 bars, drawn up by the browser itself, so no audio file is needed.
+// Parts enter one after another, which also shows what each kind of sound does.
+// Each bar is made apart with its echoes and then laid into the loop: one big render is very slow.
+async function makeDemo(rate) {
+  const spb = 60 / 104, bar = Math.round(spb * 4 * rate), size = bar * 16;
+  const loop = new AudioBuffer({ numberOfChannels: 2, length: size, sampleRate: rate });
+  const parts = await Promise.all(Array.from({ length: 16 }, (_, n) => demoBar(n, rate, spb, bar + 3 * rate)));
+  for (let c = 0; c < 2; c++) {
+    const mix = loop.getChannelData(c);
+    parts.forEach((part, n) => {
+      const d = part.getChannelData(c);
+      for (let i = 0; i < d.length; i++) mix[(n * bar + i) % size] += d[i];
+    });
+    for (let i = 0; i < size; i++) mix[i] = 0.9 * Math.tanh(mix[i]);
+  }
+  return loop;
+}
+function demoBar(n, rate, spb, length) {
+  const off = new OfflineAudioContext(2, length, rate), out = off.destination;
+  const echo = off.createDelay(1), back = off.createGain(), wet = off.createGain();
+  echo.delayTime.value = spb * 0.75; back.gain.value = 0.42; wet.gain.value = 0.38;
+  echo.connect(back).connect(echo); echo.connect(wet).connect(out);
+  const noise = off.createBuffer(1, rate, rate), nd = noise.getChannelData(0);
+  let seed = 7;
+  for (let i = 0; i < nd.length; i++) { seed = (seed * 16807) % 2147483647; nd[i] = seed / 1073741823.5 - 1; }
+  const hz = n => 440 * 2 ** ((n - 69) / 12);
+
+  function tone(t, note, dur, type, gain, cutoff, attack = 0.005, pan = 0, send = 0, detune = 0) {
+    const o = off.createOscillator(), f = off.createBiquadFilter(), g = off.createGain(), p = off.createStereoPanner();
+    o.type = type; o.frequency.value = hz(note); o.detune.value = detune;
+    f.type = 'lowpass'; f.frequency.setValueAtTime(cutoff, t); f.frequency.exponentialRampToValueAtTime(cutoff * 0.35, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0006, t + dur);
+    p.pan.value = pan;
+    o.connect(f).connect(g).connect(p).connect(out);
+    if (send) { const s = off.createGain(); s.gain.value = send; p.connect(s).connect(echo); }
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  function kick(t) {
+    const o = off.createOscillator(), g = off.createGain();
+    o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(46, t + 0.11);
+    g.gain.setValueAtTime(0.95, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+    o.connect(g).connect(out); o.start(t); o.stop(t + 0.36);
+  }
+  function hiss(t, dur, gain, freq, type = 'highpass') {
+    const s = off.createBufferSource(), f = off.createBiquadFilter(), g = off.createGain();
+    s.buffer = noise; f.type = type; f.frequency.value = freq;
+    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0006, t + dur);
+    s.connect(f).connect(g).connect(out); s.start(t, (t * 0.37) % 0.6); s.stop(t + dur);
+  }
+  const chords = [[50, 57, 60, 65, 69], [46, 58, 62, 65, 69], [53, 57, 60, 64, 72], [48, 58, 60, 64, 67]];
+  const walk = [0, 2, 4, 3, 1, 4, 2, 3, 0, 3, 4, 1, 2, 4, 3, 2];
+  const chord = chords[n % 4];
+  const drums = (n >= 4 && n < 12) || n >= 14, hats = n >= 2, bass = n >= 4;
+  chord.slice(1).forEach((note, i) => {
+    tone(0, note, spb * 4.6, 'sawtooth', 0.045, 1100, 0.5, i % 2 ? 0.5 : -0.5, 0, i % 2 ? 7 : -7);
+  });
+  for (let s = 0; s < 16; s++) {
+    const t = s * spb / 4;
+    if (s % 2 === 0 || n >= 8) tone(t, chord[1 + walk[(s + n) % 16] % 4] + 12, 0.32, 'triangle', 0.17, 4200, 0.004, Math.sin(s * 1.9) * 0.6, 0.55);
+    if (hats && s % 4 === 2) hiss(t, 0.14, 0.24, 7500);
+    if (hats && n >= 6 && s % 2 === 1) hiss(t, 0.045, 0.11, 9000);
+    if (drums && s % 4 === 0) kick(t);
+    if (drums && s % 8 === 4) hiss(t, 0.2, 0.34, 1900, 'bandpass');
+    if (bass && [0, 3, 6, 10, 14].includes(s)) tone(t, chord[0] - 12, 0.3, 'sawtooth', 0.3, 520, 0.006);
+  }
+  return off.startRendering();
+}
+
+/* ---------- controls ---------- */
+let hideTimer;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(rest, 3000);
+}
+function rest() {
+  const bar = $('bar');
+  const busy = bar.matches(':hover') || bar.querySelector(':focus-visible');
+  if (source && !busy && !statusEl.classList.contains('bad')) document.body.classList.add('idle');
+  else hideTimer = setTimeout(rest, 1500);
+}
+for (const e of ['pointermove', 'pointerdown', 'keydown', 'focusin']) addEventListener(e, wake);
+
+function setMirrors(v) {
+  settings.mirrors = clamp(v, 4, 24);
+  $('mirrors').value = settings.mirrors; $('mirrors-out').textContent = settings.mirrors; save();
+}
+function setPalette(i) {
+  settings.palette = (i + PALETTES.length) % PALETTES.length;
+  document.querySelectorAll('.swatch').forEach((b, k) => b.setAttribute('aria-pressed', k === settings.palette));
+  save();
+}
+PALETTES.forEach((p, i) => {
+  const b = document.createElement('button');
+  b.className = 'swatch'; b.title = p.name; b.setAttribute('aria-label', p.name);
+  b.style.background = `linear-gradient(90deg, ${p.c.map((c, k) => `${c} ${k * 20}% ${k * 20 + 20}%`).join(', ')})`;
+  b.onclick = () => setPalette(i);
+  $('palettes').append(b);
+});
+$('mirrors').oninput = e => setMirrors(+e.target.value);
+$('sens').value = settings.sens;
+$('sens').oninput = e => { settings.sens = +e.target.value; save(); };
+$('vol').value = settings.vol;
+$('vol').oninput = e => {
+  settings.vol = +e.target.value; save();
+  if (volume) volume.gain.setTargetAtTime(settings.vol ** 2, ctx.currentTime, 0.03);
+};
+setMirrors(settings.mirrors); setPalette(settings.palette);
+
+$('sources').onclick = e => { const b = e.target.closest('[data-source]'); if (b) choose(b.dataset.source); };
+$('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) choose('file', f); };
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) choose('file', f); });
+
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.().catch(() => say('The browser did not allow full screen.', true));
+}
+$('full').onclick = toggleFull;
+document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'f') toggleFull();
+  else if (k === 'c') setPalette(settings.palette + 1);
+  else if (k === 'arrowup') setMirrors(settings.mirrors + 2);
+  else if (k === 'arrowdown') setMirrors(settings.mirrors - 2);
+});
+
+let lock = null;
+async function stayAwake() {
+  if (!source || document.hidden || (lock && !lock.released)) return;
+  try { lock = await navigator.wakeLock?.request('screen'); } catch { /* not important */ }
+}
+document.addEventListener('visibilitychange', stayAwake);
+
+/* ---------- start ---------- */
+canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+canvas.addEventListener('webglcontextrestored', setup);
+try {
+  setup(); resize();
+  requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
+} catch (e) {
+  $('bar').hidden = true; $('fatal').hidden = false;
+  $('fatal').textContent = `The picture could not start: ${e.message}`;
+  console.error(e);
+}
+// For checks from the browser console.
+window.kaleidoscope = { levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
+  get beats() { return beats; }, get frameMs() { return frameMs; }, get scale() { return scale; }, get gl() { return gl; } };
+</script>
+</body>
+</html>
