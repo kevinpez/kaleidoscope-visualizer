@@ -43,6 +43,12 @@ To add one: write a `look()` in `index.html`, then add it to `SCENES` and `ROUND
 
 The code is our own; no shader was copied.
 
+## YouTube
+
+On the NUC: `nuc.sh youtube LINK sound=45` plays a video, playlist or live stream in a window under the picture and moves with it. `sound=` sets the NUC's own volume. `nuc.sh off` stops both. It has its own Firefox profile, not signed in, so there can be ads.
+
+On a computer: play YouTube in another tab, choose **Tab or computer sound**, pick that tab and tick the box to share its sound.
+
 ## What the sound does
 
 | Sound | Picture |

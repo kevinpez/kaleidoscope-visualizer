@@ -3,9 +3,11 @@
 #   nuc.sh on          moves with the built-in demo, no sound from the speakers
 #   nuc.sh loud        the same, with the demo audible
 #   nuc.sh listen      moves with whatever the NUC itself is playing
+#   nuc.sh youtube LINK   play a YouTube video, playlist or live stream and move with it
 #   nuc.sh off         close it; the page underneath is still there
 #   nuc.sh status
-# After on, loud or listen you can add a scene (glass, warp, hills...), a round (everything, mirrors, stars, classics) tone=0 to tone=100 (soft to full color) and "info".
+# After on, loud or listen you can add a scene (glass, warp, hills...), a round (everything, mirrors, stars, classics) tone=0 to tone=100 (soft to full color),
+# sound=0 to sound=100 (the NUC's own volume) and "info".
 # It has its own Firefox profile and touches no other window or service.
 set -eu
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -13,9 +15,17 @@ export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNT
 HERE=$(dirname -- "$(realpath -- "$0")")
 APP=org.mozilla.firefox PORT=8137
 PROFILE="$HOME/.var/app/$APP/kaleidoscope-profile"
+MUSIC_PROFILE="$HOME/.var/app/$APP/kaleidoscope-music-profile" MUSIC=kaleidoscope-music.service
 PAGE=kaleidoscope-page.service SCREEN=kaleidoscope-screen.service
 
-pids() { pgrep -u "$(id -u)" -f -- "--profile $PROFILE" || true; }
+pids() { pgrep -u "$(id -u)" -f -- "--profile ${1:-$PROFILE}" || true; }
+close_music() {
+  local p
+  p=$(pids "$MUSIC_PROFILE"); [ -z "$p" ] || kill $p 2>/dev/null || true
+  for _ in $(seq 40); do [ -n "$(pids "$MUSIC_PROFILE")" ] || break; sleep 0.2; done
+  systemctl --user stop "$MUSIC" 2>/dev/null || true
+  systemctl --user reset-failed "$MUSIC" 2>/dev/null || true
+}
 running() { systemctl --user is-active --quiet "$SCREEN" || [ -n "$(pids)" ]; }
 close_it() {
   local p
@@ -26,13 +36,18 @@ close_it() {
   systemctl --user reset-failed "$SCREEN" "$PAGE" 2>/dev/null || true
 }
 
-prefs=''
+prefs='' link='' sound=''
 case "${1:-}" in
-  off) close_it; echo closed; exit 0;;
+  off) close_music; close_it; echo closed; exit 0;;
   status) running && echo showing || echo "not showing"; exit 0;;
   on) query='play=demo&volume=0';;
   loud) query='play=demo&volume=0.6';;
-  listen)
+  listen|youtube)
+    if [ "$1" = youtube ]; then
+      link=${2:-}; shift
+      [[ $link =~ ^[A-Za-z0-9_-]{11}$ ]] && link="https://www.youtube.com/watch?v=$link"
+      [[ $link =~ ^https://((www|music|m)\.)?(youtube\.com|youtu\.be)/ ]] || { echo "give a YouTube link" >&2; exit 2; }
+    fi
     # Firefox lists the NUC's own output as an input called "Monitor of ...". Only that one is used.
     source=${KALEIDOSCOPE_SOURCE:-$(pactl get-default-sink).monitor}
     name=$(pactl -f json list sources | python3 -c '
@@ -40,10 +55,11 @@ import json, sys, urllib.parse
 print(next(urllib.parse.quote(s["description"]) for s in json.load(sys.stdin) if s["name"] == sys.argv[1]))' "$source")
     query="play=mic&device=$name"
     prefs='user_pref("media.navigator.permission.disabled", true);';;
-  *) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 0;;
+  *) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 0;;
 esac
 for word in "${@:2}"; do
   case "$word" in
+    sound=[0-9]*) sound=${word#sound=}; [[ $sound =~ ^[0-9]+$ && $sound -le 100 ]] || { echo "sound goes from 0 to 100" >&2; exit 2; };;
     info) query="$query&info";;
     tone=[0-9]*) query="$query&tone=$(awk -v t="${word#tone=}" 'BEGIN { print t / 100 }')";;
     auto|everything|mirrors|stars|classics|glass|ink|lace|crystal|warp|nebula|galaxy|tunnel|waves|spectrum|plate|hills) query="$query&scene=$word";;
@@ -51,9 +67,9 @@ for word in "${@:2}"; do
   esac
 done
 
-close_it
-mkdir -p "$PROFILE"
-cat > "$PROFILE/user.js" <<PREFS
+firefox_profile() {   # folder, extra settings
+  mkdir -p "$1"
+  cat > "$1/user.js" <<PREFS
 user_pref("browser.aboutwelcome.enabled", false);
 user_pref("browser.startup.homepage_override.mstone", "ignore");
 user_pref("browser.startup.page", 0);
@@ -64,9 +80,25 @@ user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
 user_pref("termsofuse.bypassNotification", true);
 user_pref("toolkit.startup.max_resumed_crashes", -1);
 user_pref("media.autoplay.default", 0);
-$prefs
+$2
 PREFS
+}
+if [ -n "$sound" ]; then
+  pactl set-sink-volume @DEFAULT_SINK@ "$sound%"; pactl set-sink-mute @DEFAULT_SINK@ 0
+fi
+close_it
+[ "${1:-}" = listen ] || close_music
+firefox_profile "$PROFILE" "$prefs"
 [ -n "$prefs" ] || sed -i '/media.navigator.permission.disabled/d' "$PROFILE/prefs.js" 2>/dev/null || true
+if [ -n "$link" ]; then
+  # The music plays in its own window, underneath the picture.
+  firefox_profile "$MUSIC_PROFILE" ''
+  before=$(pactl list short sink-inputs | wc -l)
+  systemd-run --user --quiet --collect --unit="$MUSIC" \
+    flatpak run "$APP" --no-remote --profile "$MUSIC_PROFILE" "$link"
+  for _ in $(seq 100); do [ "$(pactl list short sink-inputs | wc -l)" -gt "$before" ] && break; sleep 0.2; done
+  [ "$(pactl list short sink-inputs | wc -l)" -gt "$before" ] || echo "YouTube has not started playing yet; it may be asking something in its window" >&2
+fi
 
 systemd-run --user --quiet --collect --unit="$PAGE" \
   /usr/bin/python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$HERE"
