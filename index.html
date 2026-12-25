@@ -847,15 +847,19 @@ function demoBar(n, rate, spb, length) {
 }
 
 /* ---------- controls ---------- */
-let hideTimer;
-function wake() {
+let hideTimer, moved = 0, spot = '';
+function wake(e) {
+  // Browsers also report a "move" when the page changes under a resting mouse; that must not count.
+  if (e?.type === 'pointermove') { const at = `${e.screenX},${e.screenY}`; if (at === spot) return; spot = at; }
+  moved = performance.now();
   document.body.classList.remove('idle');
   clearTimeout(hideTimer);
   hideTimer = setTimeout(rest, 3000);
 }
 function rest() {
   const bar = $('bar');
-  const busy = bar.matches(':hover') || bar.querySelector(':focus-visible');
+  // Resting on the controls keeps them a little longer, not forever.
+  const busy = (bar.matches(':hover') || bar.querySelector(':focus-visible')) && performance.now() - moved < 8000;
   if (source && !busy && !statusEl.classList.contains('bad')) document.body.classList.add('idle');
   else hideTimer = setTimeout(rest, 1500);
 }
