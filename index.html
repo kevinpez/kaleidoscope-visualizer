@@ -47,12 +47,14 @@
   .meter { display: grid; gap: 4px; width: 46px; }
   .meter i { display: block; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
   .meter b { display: block; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); }
+  #info { position: fixed; top: 12px; left: 12px; padding: 6px 10px; background: var(--panel); border-radius: 6px; font: 15px/1.4 ui-monospace, Consolas, monospace; white-space: pre; }
   #fatal { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; }
 </style>
 </head>
 <body>
 <canvas id="view" aria-label="Kaleidoscope picture that moves with the sound"></canvas>
 <div id="fatal" hidden></div>
+<div id="info" hidden></div>
 
 <section id="bar" aria-label="Controls">
   <div class="row">
@@ -83,6 +85,7 @@
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
+const ask = new URLSearchParams(location.search);
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
@@ -345,12 +348,12 @@ const levels = { bass: 0, mid: 0, high: 0, beat: 0 };
 const ears = { bass: track(), mid: track(), high: track() };
 let ctx, analyser, bins, specPeak = 0.3, lowAvg = 0, lowDev = 0.02, lastLow = 0, sinceBeat = 9;
 let source = null;               // { kind, stop }
-let beats = 0;
+let beats = 0, silence = 0;
 function track() { return { peak: 0.25, avg: 0 }; }
 
 function resetEars() {
   for (const k in ears) ears[k] = track();
-  specPeak = 0.3; lowAvg = 0; lowDev = 0.02; lastLow = 0; sinceBeat = 9;
+  specPeak = 0.3; lowAvg = 0; lowDev = 0.02; lastLow = 0; sinceBeat = 9; silence = 0;
 }
 function meanOf(lo, hi) {
   const hz = ctx.sampleRate / analyser.fftSize;
@@ -371,8 +374,12 @@ function follow(key, value, dt, up, down) {
 }
 function listen(now, dt) {
   sinceBeat += dt;
-  if (!source) {
-    // Nothing chosen yet: slow drifting light, so the first screen is alive.
+  if (source) {
+    analyser.getByteFrequencyData(bins);
+    silence = meanOf(35, 13000) > 0.012 ? 0 : silence + dt;
+  }
+  if (!source || silence > 5) {
+    // No sound: slow drifting light, so the screen is never dead.
     for (let i = 0; i < BANDS; i++) {
       const v = 0.42 + 0.3 * Math.sin(now * 0.5 + i * 0.33) * Math.sin(now * 0.23 - i * 0.12);
       spectrum[i] += (v - spectrum[i]) * ease(2, dt);
@@ -381,7 +388,6 @@ function listen(now, dt) {
     follow('mid', 0.15, dt, 2, 2); follow('high', 0.25, dt, 2, 2); follow('beat', 0, dt, 2, 6);
     return;
   }
-  analyser.getByteFrequencyData(bins);
   follow('bass', hear(ears.bass, meanOf(35, 150), dt), dt, 26, 6);
   follow('mid', hear(ears.mid, meanOf(300, 2200), dt), dt, 16, 5);
   follow('high', hear(ears.high, meanOf(5000, 13000), dt), dt, 30, 8);
@@ -487,6 +493,20 @@ function keepSmooth(ms) {
   trial = { ms: frameMs, scale };
   scale = Math.max(0.45, scale * 0.8);
 }
+// Speed readout, on the I key or with ?info in the address.
+const infoEl = $('info');
+let mark = 0, count = 0, worst = 0, late = 0;
+function measure(t, ms) {
+  if (!mark) { mark = t; count = worst = late = 0; return; }
+  count++; worst = Math.max(worst, ms); if (ms > 25) late++;
+  if (t - mark < 5000) return;
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  infoEl.textContent = `${(count * 1000 / (t - mark)).toFixed(1)} frames/s, slowest ${worst.toFixed(0)} ms, ${late} of ${count} late (last 5 s)
+drawing ${canvas.width}x${canvas.height} (${Math.round(scale * 100)}%), ${beats} beats, sound: ${source ? source.kind + (silence > 5 ? ', silent' : '') : 'none'}
+bass ${levels.bass.toFixed(2)}  mids ${levels.mid.toFixed(2)}  highs ${levels.high.toFixed(2)}
+${gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`;
+  mark = t; count = worst = late = 0;
+}
 const meters = { bass: $('m-bass'), mid: $('m-mid'), high: $('m-high'), beat: $('m-beat') };
 function step(now, dt) {
   listen(now, dt); move(dt); draw(now, dt);
@@ -495,6 +515,7 @@ function frame(t) {
   requestAnimationFrame(frame);
   if (gl.isContextLost()) return;
   const ms = t - last; last = t;
+  if (!infoEl.hidden) measure(t, ms);
   keepSmooth(ms);
   step(t / 1000, clamp(ms / 1000, 0.001, 0.05));
   if (!document.body.classList.contains('idle'))
@@ -541,6 +562,17 @@ const explain = {
   NotFoundError: 'No microphone was found on this computer.',
   NotReadableError: 'Another program is using the microphone, or the system blocked it.',
 };
+// ?device=NAME listens to that input only (used for the computer's own output), never to another microphone.
+async function openInput(md, raw) {
+  const name = ask.get('device');
+  if (!name) return md.getUserMedia({ audio: raw });
+  const first = await md.getUserMedia({ audio: raw });       // names are hidden until an input is open
+  const inputs = (await md.enumerateDevices()).filter(d => d.kind === 'audioinput');
+  first.getTracks().forEach(t => t.stop());
+  const found = inputs.find(d => d.label === name) || inputs.find(d => d.label.includes(name));
+  if (!found) throw new Error(`Cannot find the sound input “${name}”. Found: ${inputs.map(d => d.label).join(', ')}`);
+  return md.getUserMedia({ audio: { ...raw, deviceId: { exact: found.deviceId } } });
+}
 async function choose(kind, file) {
   const mine = ++request;
   if (!file && source?.kind === kind && kind !== 'file') { stopSource(); say('Stopped. Choose a sound to begin.'); return; }
@@ -574,7 +606,7 @@ async function choose(kind, file) {
       if (kind === 'share') say('Pick a tab or your whole screen, and turn on the “share audio” switch.');
       const ready = audioReady();          // both need the click, so start them together
       const stream = kind === 'mic'
-        ? await md.getUserMedia({ audio: raw })
+        ? await openInput(md, raw)
         : await md.getDisplayMedia({ video: true, audio: raw, systemAudio: 'include' });
       const close = () => stream.getTracks().forEach(t => t.stop());
       await ready;
@@ -721,6 +753,7 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input')) return;
   const k = e.key.toLowerCase();
   if (k === 'f') toggleFull();
+  else if (k === 'i') { infoEl.hidden = !infoEl.hidden; mark = 0; infoEl.textContent = 'Measuring for 5 seconds…'; }
   else if (k === 'c') setPalette(settings.palette + 1);
   else if (k === 'arrowup') setMirrors(settings.mirrors + 2);
   else if (k === 'arrowdown') setMirrors(settings.mirrors - 2);
@@ -734,11 +767,16 @@ async function stayAwake() {
 document.addEventListener('visibilitychange', stayAwake);
 
 /* ---------- start ---------- */
+// For a screen nobody clicks on: ?play=demo or ?play=mic starts at once, &volume=0 keeps it quiet, &info shows speed.
+if (ask.has('volume')) { settings.vol = clamp(+ask.get('volume') || 0); $('vol').value = settings.vol; }
+if (ask.has('info')) infoEl.hidden = false;
+
 canvas.addEventListener('webglcontextlost', e => e.preventDefault());
 canvas.addEventListener('webglcontextrestored', setup);
 try {
   setup(); resize();
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
+  if (['demo', 'mic'].includes(ask.get('play'))) choose(ask.get('play'));
 } catch (e) {
   $('bar').hidden = true; $('fatal').hidden = false;
   $('fatal').textContent = `The picture could not start: ${e.message}`;

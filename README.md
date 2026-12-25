@@ -6,6 +6,17 @@ A sound visualizer: mirrored stained glass that moves with music. One page, `ind
 
 Double-click `start.cmd`. It serves the page to this computer only, at http://localhost:8137/, and opens it. Close its window to stop it.
 
+## Show it on the NUC
+
+A copy is in `~/Projects/kaleidoscope-visualizer` on `my-nuc`. It opens on top of whatever is on the screen, which keeps running underneath.
+
+    ssh my-nuc Projects/kaleidoscope-visualizer/nuc.sh on       # silent demo
+    ssh my-nuc Projects/kaleidoscope-visualizer/nuc.sh listen   # moves with what the NUC plays
+    ssh my-nuc Projects/kaleidoscope-visualizer/nuc.sh loud     # demo you can hear
+    ssh my-nuc Projects/kaleidoscope-visualizer/nuc.sh off
+
+After a change here, copy `index.html` and `nuc.sh` there again with `scp`.
+
 ## What the sound does
 
 | Sound | Picture |
@@ -20,7 +31,7 @@ Overall brightness is held near one level and beats are limited to three a secon
 
 ## Keys
 
-`F` full screen, `C` next colors, up/down arrows for the number of mirrors. The controls hide after three seconds.
+`F` full screen, `C` next colors, up/down arrows for the number of mirrors, `I` speed readout. The controls hide after three seconds.
 
 ## Notes
 
