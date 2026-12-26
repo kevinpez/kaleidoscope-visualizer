@@ -1496,6 +1496,98 @@ const MIRRORS = START + `
   s += (.03 + .10 * uMid) * sin(s.yx * vec2(5., 4.) + vec2(uMorph, -uMorph * .8));
   vec3 col = look(q, s, r, a, w, px);` + END;
 
+// Window, the first of the lifelike scenes: rain on a window at night, the city out of focus behind it.
+// Every lamp out there listens to its own pitch. Drops run down the glass faster when the music is loud,
+// and each drop holds the whole street, upside down, as a real drop does.
+const WINDOW = STARS + `
+vec3 lamp(float h) {
+  return h < .34 ? vec3(1., .56, .20) : h < .58 ? vec3(1., .86, .62) : h < .76 ? vec3(.66, .82, 1.) : h < .90 ? vec3(1., .16, .10) : vec3(.25, 1., .55);
+}
+// The street behind the glass. blur 0 is sharp, as seen through water; 1 is seen through misted glass.
+vec3 city(vec2 p, float blur) {
+  vec3 col = mix(vec3(.006, .008, .020), vec3(.016, .014, .030), smoothstep(-1., .9, p.y));
+  col += mix(vec3(.16, .07, .04), pal(.5) * .12, .35) * exp(-abs(p.y + .12) * 3.0) * (.30 + .5 * uBass) * (.5 + noise(vec2(p.x * 1.3, 2.)));
+  for (float i = 0.; i < 4.; i++) {
+    float size = 1.7 + 1.25 * i;
+    vec2 x = p * size + vec2(i * 7.3 + uTime * .006 * (i + 1.), i * 3.1), id = floor(x);
+    vec2 h = hash2(id + i * 13.), k = hash2(id + i * 29. + 5.);
+    if (h.x > .80) continue;
+    vec2 d = (fract(x) - .5 - (k - .5) * .4) / size;
+    float rad = (.034 + .062 * h.y) * (1. + .8 * blur) * (1. - .12 * i), far = length(d);
+    float level = texture(uSpec, vec2(k.x * .9 + .04, .5)).r;
+    float disc = smoothstep(rad, rad * (.93 - .55 * blur), far);
+    disc *= .72 + .45 * smoothstep(rad * .45, rad * .95, far);                                  // a lens leaves the rim a little brighter
+    float where = exp(-pow((id.y / size + .15) / .62, 2.));                                   // lamps crowd near street level
+    vec3 tint = mix(lamp(k.y), pal(k.y), .30);
+    col += tint * disc * where * (.22 + .30 * h.y + .55 * level + 1.3 * level * level) / (1. + .9 * blur);
+  }
+  return col;
+}
+vec3 look(vec2 p, float r, float a, float px) {
+  float run = uTime * .05 + uTravel * .22;
+  vec2 lens = p;
+  float wet = 0., shine = 0., rim = 0., clear = 0., glow = 0.;
+  // Drops that sit still, in two sizes. They swell slowly and shiver with the bass.
+  for (float i = 0.; i < 2.; i++) {
+    float size = 7. + 8. * i;
+    vec2 x = p * size + i * 4.7, id = floor(x);
+    vec2 h = hash2(id + i * 31.), k = hash2(id + 77. + i);
+    if (h.x > .46) continue;
+    float life = fract(uTime * (.012 + .02 * k.x) + k.y);
+    vec2 c = (id + .5 + (k - .5) * .5 - i * 4.7) / size;
+    float rad = (.10 + .20 * h.y) / size * (.45 + .55 * smoothstep(0., .5, life)) * (1. - smoothstep(.93, 1., life)) * (1. + .10 * uBass);
+    vec2 d = (p - c) / max(rad, .0005);
+    d.y *= .88;
+    float far = length(d);
+    if (far < 1.) {
+      float m = smoothstep(1., 1. - 2.5 * px / max(rad, .0005), far);
+      lens = mix(lens, c * .35 - d * vec2(.95, .75), m);
+      wet = max(wet, m);
+      rim = max(rim, m * smoothstep(.5, 1., far) * smoothstep(-.9, .5, d.y));
+      glow += m * smoothstep(.2, -.9, d.y) * smoothstep(1., .6, far);
+      shine += m * exp(-dot(d - vec2(-.36, .42), d - vec2(-.36, .42)) * 22.);
+    }
+  }
+  // Drops that run: each lane has one, and it leaves a clear track in the mist behind it.
+  for (float i = 0.; i < 2.; i++) {
+    float size = 4.2 + 3.1 * i, lane = floor(p.x * size + i * .37);
+    vec2 h = hash2(vec2(lane, i + 9.));
+    float speed = .35 + .9 * h.y, turn = run * speed + h.x * 9., lap = floor(turn);
+    vec2 k = hash2(vec2(lane + lap * 3.7, i + 40.));
+    float y = 1.25 - fract(turn) * 2.9;
+    float bend = (k.x - .5) * .46 + .10 * sin(p.y * (5. + 4. * k.y) + k.x * 40.) + .04 * sin(p.y * 23. + k.y * 9.);
+    float cx = (lane + .5 - i * .37 + bend) / size, rad = (.085 + .055 * k.y) / size * (1. + .12 * uBass);
+    vec2 d = vec2(p.x - cx, (p.y - y) * (p.y > y ? .62 : 1.)) / rad;                           // the head is long at the back
+    float far = length(d), up = (p.y - y) / (.55 + .5 * k.y);
+    if (far < 1.) {
+      float m = smoothstep(1., 1. - 2.5 * px / rad, far);
+      lens = mix(lens, vec2(cx, y) * .35 - d * vec2(.95, .75), m);
+      wet = max(wet, m);
+      rim = max(rim, m * smoothstep(.5, 1., far) * smoothstep(-.9, .5, d.y));
+      glow += m * smoothstep(.2, -.9, d.y) * smoothstep(1., .6, far);
+      shine += m * exp(-dot(d - vec2(-.34, .40), d - vec2(-.34, .40)) * 20.);
+    } else if (up > 0. && up < 1.) {
+      float wide = rad * (.62 - .50 * up), off = (p.x - cx) / max(wide, .0005);
+      float track = smoothstep(1., .55, abs(off)) * (1. - up);
+      clear = max(clear, track);
+      // Further up, the track breaks into beads.
+      float bead = smoothstep(.45, .15, abs(fract(p.y * 34. + k.x * 7.) - .5)) * smoothstep(.25, .55, up) * step(abs(off), .8);
+      lens.x -= off * wide * 1.6 * track * (1. - wet);
+      rim = max(rim, .35 * bead * track);
+      shine += .10 * bead * track * smoothstep(.2, -.6, off);
+    }
+  }
+  float mist = (1. - wet) * (1. - .9 * clear);
+  vec3 col = city(lens, mist);
+  // Misted glass is a little milky and takes the color of the street.
+  col = mix(col, col * .88 + vec3(.007, .008, .012) + pal(.5) * .004, mist * (.6 + .4 * fbm(p * 3. + 4.)));
+  col *= 1. - .55 * rim;
+  col += mix(vec3(.9, .6, .35), pal(.5), .3) * min(glow, 1.) * (.05 + .10 * uBass);        // street light caught low in the drop
+  col += vec3(.85, .92, 1.) * min(shine, 1.) * (.10 + .22 * uHigh + .10 * uMid);
+  // The room side: a faint dark frame and a soft fall of light to the corners.
+  return col * (1.04 - .10 * min(r * r, 3.));
+}`;
+
 // echo: how much of the picture stays behind and is carried outward.
 const SCENES = [
   { name: 'Glass', group: 'Mirrors', code: GLASS + MIRRORS },
@@ -1532,11 +1624,12 @@ const SCENES = [
   { name: 'Quilt', group: 'Classics', code: QUILT + PLACE },
   { name: 'Liquid', group: 'Classics', code: LIQUID + OPEN },
   { name: 'Dunes', group: 'Places', code: DUNES + PLACE },
+  { name: 'Window', group: 'Places', code: WINDOW + PLACE },
 ];
 const GROUPS = ['Mirrors', 'Stars', 'Classics', 'Places'];
 // The full round never shows two scenes of one group in a row.
 const ROUND = ['Glass', 'Warp', 'Prism', 'Lace', 'Galaxy', 'Tunnel', 'Ink', 'Aurora', 'Waves', 'Crystal', 'Nebula', 'Spectrum',
-  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi', 'Quilt', 'Meadow', 'Crystal', 'Wires', 'Liquid', 'Dunes'];
+  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi', 'Quilt', 'Meadow', 'Crystal', 'Wires', 'Liquid', 'Dunes', 'Quilt', 'Window'];
 
 // Pass 2: soft light trails that float outward. This also smooths sudden changes.
 const TRAIL = `#version 300 es
@@ -1960,6 +2053,7 @@ const CHARACTER = {
   Quilt: [.62, /country|barn|fiddle|banjo|bluegrass|quilt|patch|jolene|dolly|hank|mountain|river/, .15, .8],
   Liquid: [.6, /psychedel|acid|trip|grateful dead|jefferson|hendrix|purple|haze|liquid|oil|lava lamp|creek|phish|jam|khruangbin|floyd|doors|cream/, .4, .5],
   Dunes: [.4, /desert|dune|sand|sahara|caravan|khruangbin|tinariwen|glass beams|surf|oasis|mirage|dust|nomad|camel|arab|india/, .3, .5],
+  Window: [.2, /rain|window|night|city|lofi|lo-fi|chill|study|sleep|tokyo|drive|blue|alone|after hours|nocturne|ambient/, .8, .25],
   Lanterns: [.3, /lantern|night|wish|light|sky|hope|float|paper|moon|lake/, .35, .2],
   Strings: [.28, /symphon|concerto|sonata|quartet|orchestra|piano|violin|cello|guitar|acoustic|classical|bach|mozart|beethoven|chopin|vivaldi|nocturne/, .45, 0],
 };

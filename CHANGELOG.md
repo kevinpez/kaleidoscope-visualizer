@@ -3,6 +3,7 @@
 ## 0.5.0 - 2026-12-26
 
 - The picture follows longer shapes in the music. A phrase builds and settles; a new part of the song (a chorus, a drop) changes the scene right there instead of on a timer; a part that returns brings its scene and colors back. Calm music keeps a scene longer, and a scene no longer changes in the middle of a phrase.
+- Window, the first lifelike scene, set against the abstract ones: rain on a window at night with the city out of focus behind it. Drawn in code, no photos.
 - Two new scenes: Liquid (colored oil under a projector lamp, for psychedelic rock) and Dunes (sand hills under a big moon).
 - `scripts/ship.sh parts` shows when the screen heard a new part; `ship.sh speed` also counts late pictures.
 - Polish from watching every scene on a TV with real music: a scene that makes pictures come late is drawn a little smaller, by itself, so it stops stuttering. Dunes, Liquid, Koi, Lava, Waves, Aurora and Wires keep their colors when Tone is set soft; Wires moves more with the music.
