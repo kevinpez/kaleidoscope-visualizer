@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 - 2026-12-26
+
+- Three scenes for folk and country: Meadow (wheat in the evening wind, with a windmill), Wires (birds on telegraph wires at dusk, like notes on a staff) and Quilt (stitched patches, each one a note).
+
 ## 0.3.0 - 2026-12-26
 
 - Three new scenes: Rose (a cathedral's rose window, low notes in the middle and high notes in the outer panes), Jellies (jellyfish that glow with their notes and swim with the bass) and Lanterns (paper lanterns over a lake at dusk).
