@@ -29,9 +29,13 @@ The Tone slider runs from soft and pale (left) to full color (right). On the NUC
 | Stars | Warp (star flight), Nebula (gas clouds), Galaxy (turning spiral), Aurora (northern lights over a lake) |
 | Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Hills (the last seconds as a landscape), Prism (white light split into the pitches) |
 
-**Cycle** goes round Everything or one round. It changes when a new part of the song starts, or after 40 seconds; the new scene opens from the middle. **Stay on** keeps one scene. **Like** (L) keeps the scene on the screen longer each time; **Less** (X) leaves it out of the round. On the NUC add a name, for example `nuc.sh on stars` or `nuc.sh on galaxy`.
+**Cycle** picks from Everything or one round. It changes when a new song or a new part of the song starts, or after 30 to 50 seconds.
 
-To add one: write a `look()` in `index.html`, then add it to `SCENES` and `ROUND`, and its name to `nuc.sh`.
+The page listens for the mood of the music: how intense it is, how bright, and whether the key sounds major or minor. Calm music brings calm scenes, slow movement and soft changes; lively music the opposite. With **Colors: Mood** (M) the colors follow too. On the NUC it also knows the song's name, shows it for a moment, and prefers scenes that fit its words. `CHARACTER` and `FEELS` in `index.html` hold these choices.
+
+ **Stay on** keeps one scene. **Like** (L) keeps the scene on the screen longer each time; **Less** (X) leaves it out of the round. On the NUC add a name, for example `nuc.sh on stars` or `nuc.sh on galaxy`.
+
+To add one: write a `look()` in `index.html`, then add it to `SCENES`, `ROUND` and `CHARACTER`, and its name to `nuc.sh`.
 
 ### Where the ideas come from
 

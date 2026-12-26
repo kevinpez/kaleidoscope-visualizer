@@ -3,7 +3,7 @@
 #   ./ship.sh          check, send, and wait for the screen's answer
 #   ./ship.sh back     return to the version before
 #   ./ship.sh list     what was sent
-#   ./ship.sh speed    how fast each scene really ran there: pictures a second, size in %
+#   ./ship.sh speed    how fast each scene really ran there: pictures a second, size in %, and the mood
 #   ./ship.sh taste    which scenes got Like or Less on the screen
 set -eu
 cd "$(dirname -- "$(realpath -- "$0")")"

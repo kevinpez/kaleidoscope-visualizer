@@ -43,6 +43,9 @@
   .swatch[aria-pressed="true"] { border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: 1px; }
   #now { min-width: 9ch; text-align: right; }
   #scenes .out { opacity: .5; text-decoration: line-through; }
+  #song { position: fixed; left: 4vw; top: 6vh; font-size: clamp(16px, 1.5vw, 30px); color: #fff; opacity: 0; transition: opacity 1.8s; pointer-events: none; text-shadow: 0 1px 10px #000, 0 0 3px #000; }
+  #song b { display: block; font-size: 1.7em; font-weight: 600; }
+  #song.on { opacity: .92; }
   #status { min-height: 1.35em; max-width: 60ch; }
   #status.bad { color: #ffb4a2; }
   .meters { display: flex; gap: 14px; margin-left: auto; color: var(--soft); font-size: 13px; }
@@ -57,6 +60,7 @@
 <canvas id="view" aria-label="Kaleidoscope picture that moves with the sound"></canvas>
 <div id="fatal" hidden></div>
 <div id="info" hidden></div>
+<div id="song" aria-live="polite"></div>
 
 <section id="bar" aria-label="Controls">
   <div class="row">
@@ -85,7 +89,7 @@
   </div>
   <div class="row">
     <label>Mirrors <input id="mirrors" type="range" min="4" max="24" step="2"><output id="mirrors-out"></output></label>
-    <div class="group" id="palettes" role="group" aria-label="Colors"><span class="name">Colors</span></div>
+    <div class="group" id="palettes" role="group" aria-label="Colors"><span class="name">Colors</span><button id="follow" aria-pressed="false" title="The colors follow the mood of the music (M)">Mood</button></div>
     <label title="Left: soft and pale. Right: full color.">Tone <input id="tone" type="range" min="0" max="1" step="0.02"></label>
     <label>Sensitivity <input id="sens" type="range" min="0.3" max="2.5" step="0.1"></label>
     <label id="vol-label">Volume <input id="vol" type="range" min="0" max="1" step="0.02"></label>
@@ -111,7 +115,7 @@ const PALETTES = [
   { name: 'Moonstone',     c: ['#2b3f63', '#5f86a8', '#a9c6cf', '#e6dfcf', '#d9a679'] },
 ];
 // taste: 1 for a liked scene, -1 for one to leave out
-const settings = { taste: {}, tone: 1, scene: 0, mirrors: 12, palette: 0, sens: 1, vol: 0.7 };
+const settings = { taste: {}, follow: 1, tone: 1, scene: 0, mirrors: 12, palette: 0, sens: 1, vol: 0.7 };
 try {
   const saved = JSON.parse(localStorage.getItem('kaleidoscope') || '{}');
   for (const k in settings) if (Number.isFinite(saved[k])) settings[k] = saved[k];
@@ -138,6 +142,7 @@ precision highp float;
 out vec4 outColor;
 uniform vec2 uRes;
 uniform float uTime, uMirrors, uTurn, uTumble, uMorph, uTravel, uZoom, uBass, uMid, uHigh;
+uniform float uChange;           // which kind of scene change
 uniform vec2 uIris;             // scene change: radius reached, and which side of it to draw
 uniform vec2 uDrift;
 uniform vec4 uRipples;          // age of the last four beats, in seconds
@@ -652,11 +657,16 @@ void main() {
   float wave_ = dot(ring, vec4(1.));
   r = max(0., r - .11 * dot(ring, vec4(1.) - 2. * smoothstep(-.1, .1, d)) - .05 * wave_);
 
-  float edge = uIris.x * (1. + .13 * cos(PI * (a + uTurn) / w));
-  if ((r - edge) * uIris.y > 0.) discard;`;
+  // Scene changes: when the new scene reaches this point. All of them are done at 2.3.
+  float when = r / (1. + .13 * cos(PI * (a + uTurn) / w));                                       // a star opens
+  if (uChange > 3.5) when = 2.2 - r;                                                             // closes in from outside
+  else if (uChange > 2.5) when = 2.0 * hash2(floor(rot(.5) * p * 5.5) + 3.).x + .1;              // tile by tile
+  else if (uChange > 1.5) when = .45 * r + 1.3 * fract(a / TAU + .45 * r);                       // a spiral
+  else if (uChange > .5) when = .52 * (dot(p, vec2(.8, .6)) + 1.95) + .07 * sin(p.x * 5. - p.y * 6.);   // a wave of light
+  if ((when - uIris.x) * uIris.y > 0.) discard;`;
 const END = `
   col *= 1. + .55 * wave_;
-  col += pal(.45) * .5 * exp(-abs(r - edge) * 45.);
+  col += pal(.45) * .5 * exp(-abs(when - uIris.x) * 45.);
   outColor = vec4(min(max(col, 0.), vec3(4.)), 1.);
 }`;
 const OPEN = START + `
@@ -910,6 +920,60 @@ function keepPast(dt) {
     sand.modes = [sand.modes[2], sand.modes[3], n, m]; sand.mix = 0; sand.time = 0;
   }
 }
+// The mood of the music, over many seconds rather than single beats.
+// energy: 0 calm to 1 intense. light: 0 dark to 1 bright sound. minor: 0 major (warm) to 1 minor (cool).
+const mood = { energy: 0.45, light: 0.5, minor: 0.5, loud: 0, top: 0.15, beats: 0, time: 0 };
+const notes = new Float32Array(12);
+let noteEar, noteBins;               // a finer analyser that can tell single notes apart
+// How well each key fits the notes heard (Krumhansl and Kessler's profiles).
+const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+function keyFit(profile) {
+  const mean = a => a.reduce((x, y) => x + y) / 12, nm = mean(notes), pm = mean(profile);
+  let best = -1;
+  for (let key = 0; key < 12; key++) {
+    let up = 0, nn = 0, pp = 0;
+    for (let i = 0; i < 12; i++) {
+      const n = notes[(i + key) % 12] - nm, p = profile[i] - pm;
+      up += n * p; nn += n * n; pp += p * p;
+    }
+    best = Math.max(best, up / Math.sqrt(nn * pp + 1e-9));
+  }
+  return best;
+}
+function feelNotes() {
+  noteEar.getFloatFrequencyData(noteBins);
+  const hz = ctx.sampleRate / noteEar.fftSize, now = new Float32Array(12);
+  for (let note = 45; note < 88; note++) {               // A2 to E6
+    const at = 440 * 2 ** ((note - 69) / 12) / hz;
+    let top = -100;
+    for (let i = Math.round(at * 0.985); i <= Math.round(at * 1.015); i++) top = Math.max(top, noteBins[i]);
+    now[note % 12] += 10 ** (Math.max(-100, top) / 20);
+  }
+  const most = Math.max(...now, 1e-5);
+  for (let i = 0; i < 12; i++) notes[i] += (now[i] / most - notes[i]) * 0.03;
+}
+function feel(dt) {
+  mood.beats *= Math.exp(-dt / 8);
+  if (sinceBeat === 0) mood.beats += 1 / 8;        // beats a second
+  let energy = 0.3, light = 0.4, minor = 0.5;            // without sound: calm
+  if (source && silence < 3) {
+    // Loudness against the loudest part of the last minutes, how busy the beat is, and how much treble.
+    const raw = meanOf(60, 9000);
+    mood.loud += (raw - mood.loud) * ease(0.35, dt);
+    mood.top = Math.max(mood.loud, 0.12, mood.top - dt * 0.001);
+    let sum = 0, weight = 0;
+    for (let i = 0; i < BANDS; i++) { sum += spectrum[i]; weight += spectrum[i] * i / BANDS; }
+    light = clamp((weight / Math.max(sum, 0.1) - 0.2) * 2.4);
+    energy = clamp(1.05 * Math.pow(mood.loud / mood.top, 1.8) - 0.15 + 0.16 * Math.min(mood.beats, 2) + 0.15 * (light - 0.4));
+    mood.time += dt;
+    if (mood.time > 0.2) { mood.time = 0; feelNotes(); }
+    minor = clamp(0.5 + 2.2 * (keyFit(MINOR) - keyFit(MAJOR)));
+  }
+  mood.energy += (energy - mood.energy) * ease(0.22, dt);
+  mood.light += (light - mood.light) * ease(0.15, dt);
+  mood.minor += (minor - mood.minor) * ease(0.10, dt);
+}
 function follow(key, value, dt, up, down) {
   levels[key] += (value - levels[key]) * ease(value > levels[key] ? up : down, dt);
 }
@@ -957,6 +1021,21 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const motion = { turn: 0, kick: 0, tumble: 0.4, morph: 3, travel: 0, zoom: 1, dx: 2.3, dy: 7.1, side: 1 };
 const ripples = [9, 9, 9, 9];
 let colors = PALETTES[settings.palette].c.map(rgb);
+// Where each palette belongs: [energy, minor].
+const FEELS = [[0.75, 0.25], [0.8, 0.8], [0.35, 0.2], [0.5, 0.7], [0.15, 0.65]];
+let feelNow = settings.palette, feelTime = 0;
+function moodPalette(dt) {
+  feelTime += dt;
+  const far = i => Math.hypot(FEELS[i][0] - mood.energy, (FEELS[i][1] - mood.minor) * 0.8);
+  let best = feelNow;
+  for (let i = 0; i < FEELS.length; i++) if (far(i) < far(best)) best = i;
+  // Change only for a clearly better match, and after a long time to a near one, so it always keeps moving.
+  if (best !== feelNow && feelTime > 12 && far(best) < far(feelNow) - 0.10) { feelNow = best; feelTime = 0; }
+  else if (feelTime > 100) {
+    feelNow = FEELS.map((_, i) => i).filter(i => i !== feelNow).sort((a, b) => far(a) - far(b))[0]; feelTime = 0;
+  }
+  return feelNow;
+}
 
 function rgb(hex) {     // screen color to the light values the shader mixes
   return [1, 3, 5].map(i => Math.pow(parseInt(hex.slice(i, i + 2), 16) / 255, 1.8));
@@ -968,7 +1047,7 @@ function beat() {
   motion.kick += motion.side * 0.55;
 }
 function move(dt) {
-  const m = calm.matches ? 0.4 : 1;
+  const m = (calm.matches ? 0.4 : 1) * (0.42 + 1.15 * mood.energy);
   motion.kick *= Math.exp(-3.5 * dt);
   motion.turn += m * dt * (0.035 * motion.side + motion.kick);
   motion.tumble += m * dt * (0.05 + 0.75 * levels.mid);
@@ -978,8 +1057,8 @@ function move(dt) {
   motion.zoom += (1 + 0.36 * m * levels.bass - motion.zoom) * ease(14, dt);
   for (let i = 0; i < 4; i++) ripples[i] = Math.min(9, ripples[i] + dt);
   tone += (settings.tone - tone) * ease(8, dt);
-  const goal = PALETTES[settings.palette].c;
-  colors.forEach((c, i) => rgb(goal[i]).forEach((v, k) => { c[k] += (v - c[k]) * ease(3, dt); }));
+  const goal = PALETTES[settings.follow ? moodPalette(dt) : settings.palette].c;
+  colors.forEach((c, i) => rgb(goal[i]).forEach((v, k) => { c[k] += (v - c[k]) * ease(settings.follow ? 0.25 : 3, dt); }));
 }
 function drawScene(which, now, radius, side) {
   const prog = progs.scenes[which], u = prog.u;
@@ -988,6 +1067,7 @@ function drawScene(which, now, radius, side) {
   gl.uniform4fv(u.uPlate, sand.modes);
   gl.uniform1f(u.uPlateMix, sand.mix);
   gl.uniform2f(u.uIris, radius, side);
+  gl.uniform1f(u.uChange, stage.change);
   gl.uniform1f(u.uTime, now % 3600);
   gl.uniform1f(u.uMirrors, settings.mirrors);
   gl.uniform1f(u.uTurn, motion.turn % (2 * Math.PI));
@@ -1054,21 +1134,59 @@ const cycling = () => settings.scene === 0 || settings.scene > 100;
 const sceneNumber = name => SCENES.findIndex(x => x.name === name);
 let place = 0;                    // where we are in the round
 const firstScene = cycling() ? sceneNumber(pool()[0]) : settings.scene - 1;
-const stage = { now: firstScene, old: firstScene, want: firstScene, iris: 9, time: 0, echo: SCENES[firstScene].echo || 0 };
-const taste = () => settings.taste[SCENES[stage.now].name] || 0;
+const stage = { now: firstScene, old: firstScene, want: firstScene, iris: 9, change: 0, time: 0, echo: SCENES[firstScene].echo || 0 };
+// How intense each scene feels, 0 to 1, and words in a song title that call for it.
+const CHARACTER = {
+  Glass: [.55, /glass|colou?r|church/], Ink: [.35, /ink|paint|dream|river|blood/], Lace: [.4, /lace|dance|wedding|flower|rose/], Crystal: [.7, /crystal|diamond|ice/],
+  Warp: [.95, /run|fly|fast|speed|space|rocket|interstellar/], Nebula: [.15, /cloud|sky|heaven|breathe|gig/], Galaxy: [.25, /star|galaxy|moon|universe|planet|cosmic/],
+  Tunnel: [.8, /machine|wall|train|tunnel|road|brain/], Waves: [.6, /wave|sea|ocean|sound|radio|echo/], Spectrum: [.9, /money|beat|disco|time/],
+  Plate: [.45, /sand|desert|stone|dust/], Hills: [.65, /sun|hill|hope|mountain|high|meadow/], Prism: [.5, /dark side|prism|rainbow|light|shine/],
+  Aurora: [.1, /night|water|lake|north|wish|winter|green/],
+};
+const recent = [];
+let title = '';
+const taste = (name = SCENES[stage.now].name) => settings.taste[name] || 0;
 function nextScene() {
-  const names = pool(), from = place;
-  do place = (place + 1) % names.length;
-  while (place !== from && (settings.taste[names[place]] === -1 || names[place] === SCENES[stage.now].name));
-  stage.want = sceneNumber(names[place]);
+  // The best match for the mood and the song that was not on just now.
+  const now = SCENES[stage.now], names = [...new Set(pool())].filter(n => n !== now.name);
+  recent.unshift(now.name); recent.length = Math.min(recent.length, 9);
+  let best = -9;
+  for (const n of names) {
+    const [energy, words] = CHARACTER[n] || [.5, /^$/], ago = recent.indexOf(n);
+    const score = -1.3 * Math.abs(energy - mood.energy) + (settings.taste[n] === -1 ? -5 : 0.12 * taste(n)) + (words.test(title) ? 0.3 : 0)
+      - (ago < 0 ? 0 : 1.6 * Math.exp(-ago / 4)) - (SCENES[sceneNumber(n)].group === now.group ? 0.25 : 0) + 0.2 * Math.random();
+    if (score > best) { best = score; stage.want = sceneNumber(n); }
+  }
+  // Calm music: a wave of light or tile by tile. Lively music: star, spiral or closing in.
+  const kinds = mood.energy < 0.45 ? [1, 3, 0] : [0, 2, 4, 1];
+  stage.change = kinds.filter(k => k !== stage.change)[Math.floor(Math.random() * (kinds.length - (kinds.includes(stage.change) ? 1 : 0)))];
 }
 const song = { fast: [0, 0], slow: [0, 0] };
+// nuc.sh writes the name of the song that plays to now.json. A new song brings a new scene and shows its name for a moment.
+async function readSong() {
+  try {
+    const r = await fetch('/now.json', { cache: 'no-store' });
+    if (!r.ok) return;
+    const data = (await r.json()).data, name = data['xesam:title']?.data || '', by = data['xesam:artist']?.data?.[0] || '';
+    // "Pink Floyd - High Hopes (Official Music Video HD)" becomes "High Hopes".
+    let short = name.replace(/\s*[([{][^)\]}]*(official|video|audio|remaster|lyric|visuali[sz]er|live|hd|4k|animation)[^)\]}]*[)\]}]/gi, '').trim();
+    const artist = by.replace(/ - Topic$/, '');
+    if (artist && short.toLowerCase().startsWith(artist.toLowerCase())) short = short.slice(artist.length).replace(/^\s*[-–—:|]\s*/, '') || short;
+    if (short.toLowerCase() === title) return;
+    const first = !title; title = short.toLowerCase();
+    if (held) return;
+    $('song').replaceChildren(Object.assign(document.createElement('b'), { textContent: short }), artist);
+    $('song').classList.add('on'); setTimeout(() => $('song').classList.remove('on'), 9000);
+    if (!first) { mood.top = Math.max(0.12, mood.top * 0.75); if (cycling() && stage.iris >= 9 && stage.time > 6) nextScene(); }
+  } catch { /* no song name, no harm */ }
+}
+if (parent !== window) { readSong(); setInterval(readSong, 5000); }
 // On the screen, write each scene's real speed to the page server's log; ship.sh speed shows it.
 let speedMark = { frames: 0, at: 0 };
 const note = path => { if (parent !== window && !held) fetch('/report/' + path).catch(() => {}); };
 function noteSpeed() {
   const t = performance.now(), fps = (frames - speedMark.frames) / (t - speedMark.at) * 1000;
-  if (speedMark.at && t - speedMark.at > 5000) note(`speed/${SCENES[stage.now].name}/${fps.toFixed(1)}/${Math.round(scale * 100)}`);
+  if (speedMark.at && t - speedMark.at > 5000) note(`speed/${SCENES[stage.now].name}/${fps.toFixed(1)}/${Math.round(scale * 100)}/energy-${mood.energy.toFixed(2)}/minor-${mood.minor.toFixed(2)}/light-${mood.light.toFixed(2)}`);
   speedMark = { frames, at: t };
 }
 function direct(dt) {
@@ -1080,7 +1198,7 @@ function direct(dt) {
   });
   const shift = song.shift = Math.abs(song.fast[0] - song.slow[0]) + Math.abs(song.fast[1] - song.slow[1]);
   const newPart = source && silence < 5 && stage.time > 14 && shift > 0.24;
-  if (cycling() && stage.iris >= 9 && stage.want === stage.now && (newPart && (taste() < 1 || stage.time > 28) || stage.time > (taste() > 0 ? 70 : 40))) nextScene();
+  if (cycling() && stage.iris >= 9 && stage.want === stage.now && (newPart && (taste() < 1 || stage.time > 28) || stage.time > (taste() > 0 ? 75 : 52 - 24 * mood.energy))) nextScene();
   stage.echo += ((SCENES[stage.now].echo || 0) - stage.echo) * ease(1.5, dt);
   // Build the other scenes quietly while this one plays.
   if (stage.iris >= 9) { const i = SCENES.findIndex((_, k) => !progs.scenes[k]?.u); if (i >= 0) ready(i); }
@@ -1126,7 +1244,7 @@ ${gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`;
 }
 const meters = { bass: $('m-bass'), mid: $('m-mid'), high: $('m-high'), beat: $('m-beat') };
 function step(now, dt) {
-  listen(now, dt); traceWave(now, dt); keepPast(dt); move(dt); direct(dt); draw(now, dt);
+  listen(now, dt); feel(dt); traceWave(now, dt); keepPast(dt); move(dt); direct(dt); draw(now, dt);
 }
 function frame(t) {
   requestAnimationFrame(frame);
@@ -1151,6 +1269,8 @@ async function audioReady() {
     ctx = new AudioContext();
     analyser = ctx.createAnalyser();
     analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.3;
+    noteEar = ctx.createAnalyser(); noteEar.fftSize = 16384; noteEar.smoothingTimeConstant = 0; analyser.connect(noteEar);
+    noteBins = new Float32Array(noteEar.frequencyBinCount);
     analyser.minDecibels = -88; analyser.maxDecibels = -18;
     bins = new Uint8Array(analyser.frequencyBinCount);
     volume = ctx.createGain(); volume.gain.value = held ? 0 : settings.vol ** 2;
@@ -1339,9 +1459,13 @@ function setMirrors(v) {
   settings.mirrors = clamp(v, 4, 24);
   $('mirrors').value = settings.mirrors; $('mirrors-out').textContent = settings.mirrors; save();
 }
+function followMood(on) {
+  settings.follow = on ? 1 : 0; feelNow = settings.palette; feelTime = 99;
+  $('follow').setAttribute('aria-pressed', !!on); save();
+}
 function setPalette(i) {
   settings.palette = (i + PALETTES.length) % PALETTES.length;
-  document.querySelectorAll('.swatch').forEach((b, k) => b.setAttribute('aria-pressed', k === settings.palette));
+  document.querySelectorAll('.swatch').forEach((b, k) => b.setAttribute('aria-pressed', !settings.follow && k === settings.palette));
   save();
 }
 function setScene(i) {
@@ -1389,7 +1513,7 @@ PALETTES.forEach((p, i) => {
   const b = document.createElement('button');
   b.className = 'swatch'; b.title = p.name; b.setAttribute('aria-label', p.name);
   b.style.background = `linear-gradient(90deg, ${p.c.map((c, k) => `${c} ${k * 20}% ${k * 20 + 20}%`).join(', ')})`;
-  b.onclick = () => setPalette(i);
+  b.onclick = () => { followMood(false); setPalette(i); };
   $('palettes').append(b);
 });
 $('mirrors').oninput = e => setMirrors(+e.target.value);
@@ -1402,7 +1526,8 @@ $('vol').oninput = e => {
   settings.vol = +e.target.value; save();
   if (volume) volume.gain.setTargetAtTime(settings.vol ** 2, ctx.currentTime, 0.03);
 };
-setMirrors(settings.mirrors); setPalette(settings.palette);
+$('follow').onclick = () => { followMood(true); setPalette(settings.palette); };
+followMood(settings.follow); setMirrors(settings.mirrors); setPalette(settings.palette);
 
 $('sources').onclick = e => { const b = e.target.closest('[data-source]'); if (b) choose(b.dataset.source); };
 $('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) choose('file', f); };
@@ -1422,7 +1547,8 @@ addEventListener('keydown', e => {
   else if (k === 'i') { infoEl.hidden = !infoEl.hidden; mark = 0; infoEl.textContent = 'Measuring for 5 seconds…'; }
   else if (k === 'l') rate(1);
   else if (k === 'x') rate(-1);
-  else if (k === 'c') setPalette(settings.palette + 1);
+  else if (k === 'c') { followMood(false); setPalette(settings.palette + 1); }
+  else if (k === 'm') { followMood(true); setPalette(settings.palette); }
   else if (k === 's') setScene((stage.want + 1) % SCENES.length + 1);
   else if (k === 'arrowup') setMirrors(settings.mirrors + 2);
   else if (k === 'arrowdown') setMirrors(settings.mirrors - 2);
@@ -1457,13 +1583,14 @@ function handOver() {
   return structuredClone({
     settings: { ...settings, scene: 0 },
     round: cycling() ? (settings.scene ? GROUPS[settings.scene - 101] : '') : SCENES[settings.scene - 1].name,
-    scene: SCENES[stage.now].name, time: stage.time, place, motion, ears, spectrum, song, colors, tone,
+    scene: SCENES[stage.now].name, time: stage.time, place, mood, notes, feelNow, motion, ears, spectrum, song, colors, tone,
   });
 }
 function takeOver(from) {
   held = false;
   Object.assign(settings, from.settings);
-  setMirrors(settings.mirrors); setPalette(settings.palette);
+  followMood(settings.follow); setMirrors(settings.mirrors); setPalette(settings.palette);
+  Object.assign(mood, from.mood); if (from.notes) notes.set(from.notes); feelNow = from.feelNow ?? feelNow;
   const at = sceneNumber(from.scene);
   if (at >= 0) Object.assign(stage, { now: at, old: at, want: at, iris: 9, echo: SCENES[at].echo || 0 });
   const one = sceneNumber(from.round), some = GROUPS.indexOf(from.round);
@@ -1483,7 +1610,7 @@ function drawOnce(i) {
   Object.assign(stage, was);
 }
 // For live.html and for checks from the browser console.
-window.kaleidoscope = { rate, nextScene, handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
+window.kaleidoscope = { mood, notes, get title() { return title; }, set title(v) { title = v; }, rate, nextScene, handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
   get beats() { return beats; }, get frameMs() { return frameMs; }, get scale() { return scale; }, get gl() { return gl; } };
 </script>
 </body>

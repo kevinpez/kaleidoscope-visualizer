@@ -39,17 +39,24 @@ close_it() {
 prefs='' link='' sound=''
 case "${1:-}" in
   off) close_music; close_it; echo closed; exit 0;;
-  keep)   # started by "youtube": press play when the next song was loaded but stays paused
-    player=org.mpris.MediaPlayer2.Player at=/org/mpris/MediaPlayer2 last='' since=0 tries=0
-    declare -A played=()
+  keep)   # started by "youtube" and "listen": press play when the next song was loaded but stays paused
+    player=org.mpris.MediaPlayer2.Player at=/org/mpris/MediaPlayer2 told=''
+    declare -A last=() tries=()
     while sleep 4; do
       for bus in $(busctl --user list --no-legend | grep -o '^org\.mpris[^ ]*firefox[^ ]*' || true); do
         state=$(busctl --user get-property "$bus" $at $player PlaybackStatus 2>/dev/null) || continue
-        song=$(busctl --user get-property "$bus" $at $player Metadata 2>/dev/null | grep -o 'xesam:url" s "[^"]*"' || true)
-        if [[ $state == *Playing* ]]; then played[$bus]=1; last=$song tries=0; continue; fi
+        song=$(busctl --user get-property "$bus" $at $player Metadata 2>/dev/null | grep -oE 'xesam:(url|title)" s "[^"]*"' || true)
+        if [[ $state == *Playing* ]]; then 
+          last[$bus]=$song tries[$bus]=0
+          # The page shows the song's name and picks scenes that fit it.
+          if [ "$song" != "$told" ] && busctl --user --json=short get-property "$bus" $at $player Metadata > "$HERE/now.new" 2>/dev/null; then
+            mv "$HERE/now.new" "$HERE/now.json"; told=$song
+          fi
+          continue
+        fi
         # Paused in the middle of a song is somebody's wish; only a pause on a new song is a stall.
-        if [ -n "${played[$bus]:-}" ] && [ -n "$song" ] && [ "$song" != "$last" ] && [ $tries -lt 5 ]; then
-          tries=$((tries + 1)); echo "next song was paused: pressing play"
+        if [ -n "${last[$bus]:-}" ] && [ -n "$song" ] && [ "$song" != "${last[$bus]}" ] && [ "${tries[$bus]:-0}" -lt 5 ]; then
+          tries[$bus]=$((${tries[$bus]:-0} + 1)); echo "next song was paused: pressing play"
           busctl --user call "$bus" $at $player Play || true
         fi
       done
@@ -108,7 +115,6 @@ firefox_profile "$PROFILE" "$prefs"
 if [ -n "$link" ]; then
   # The music plays in its own window, underneath the picture.
   firefox_profile "$MUSIC_PROFILE" ''
-  systemd-run --user --quiet --collect --unit="$KEEP" "$HERE/nuc.sh" keep
   before=$(pactl list short sink-inputs | wc -l)
   systemd-run --user --quiet --collect --unit="$MUSIC" \
     flatpak run "$APP" --no-remote --profile "$MUSIC_PROFILE" "$link"
@@ -118,6 +124,10 @@ fi
 
 systemd-run --user --quiet --collect --unit="$PAGE" \
   /usr/bin/python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$HERE"
+if [[ $query == play=mic* ]]; then
+  systemctl --user stop "$KEEP" 2>/dev/null || true
+  systemd-run --user --quiet --collect --unit="$KEEP" "$HERE/nuc.sh" keep
+fi
 for _ in $(seq 25); do curl -sfo /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.2; done
 systemd-run --user --quiet --collect --unit="$SCREEN" \
   kde-inhibit --power --screenSaver \
