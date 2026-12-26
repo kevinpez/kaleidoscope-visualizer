@@ -1207,11 +1207,11 @@ vec3 look(vec2 p, float r, float a, float px) {
   float t = uTime * .05 + uMorph * .10 + uTravel * .5;
   vec2 u = p * .85 + uDrift * .05;
   u += (.55 + .45 * uMid) * (vec2(fbm(u * 1.2 + vec2(t, -t * .7)), fbm(u * 1.2 + vec2(5.2 - t * .8, 1.3 + t))) - .5);
-  u += .35 * (vec2(fbm(u * 2.3 + vec2(-t * 1.3, 9.)), fbm(u * 2.3 + vec2(3., t * 1.1))) - .5);
+  u += .35 * (vec2(noise(u * 2.6 + vec2(-t * 1.3, 9.)), noise(u * 2.6 + vec2(3., t * 1.1))) - .5);
   float band = dye(u, t);
   float tri = abs(fract(band) * 2. - 1.);
   vec3 col = pal(tri) * (.30 + .55 * tri);
-  col = mix(col, pal(1. - tri).gbr * .6, .35 * smoothstep(.35, .65, fbm(u * 3. - t)));   // a second dye bleeds in
+  col = mix(col, pal(1. - tri).gbr * .6, .35 * smoothstep(.30, .70, noise(u * 3.4 - t)));   // a second dye bleeds in
   col *= .35 + .65 * smoothstep(.0, .10, tri) * smoothstep(1., .90, tri);                 // dark seams where two colors meet
   // Bubbles of oil: each bends the picture under it like a lens.
   for (float i = 0.; i < 8.; i++) {
@@ -1252,7 +1252,7 @@ vec3 look(vec2 p, float r, float a, float px) {
   col += warm * .32 * exp(-md * 2.2) * (1. + .6 * uBass);
   for (float i = 0.; i < 6.; i++) {
     float k = i / 5., x = p.x * mix(2.2, .75, k) + t * mix(.4, 1.6, k) + i * 7.3;
-    float n = noise(vec2(x, i * 3.)), slope = noise(vec2(x + .06, i * 3.)) - noise(vec2(x - .06, i * 3.));
+    float n = noise(vec2(x, i * 3.)), slope = 2. * (noise(vec2(x + .06, i * 3.)) - n);
     float level = texture(uSpec, vec2(.04 + .13 * (5. - i) + .05 * n, .5)).r;
     float crest = mix(.02, -.72, k) + mix(.07, .20, k) * (n - .5 + .35 * (1. - abs(2. * noise(vec2(x * 2.3, i + 20.)) - 1.))) + .06 * level * (.5 + k);
     float deep = crest - p.y;
@@ -1263,7 +1263,7 @@ vec3 look(vec2 p, float r, float a, float px) {
     sand = mix(sand, haze, .62 * (1. - k) * (1. - k));                                                          // far dunes fade into the dusty air
     sand += mix(warm, vec3(1., .9, .7), .5) * exp(-deep * 38.) * (.14 + 1.7 * level);                              // the crest catches the note
     col = mix(col, sand, smoothstep(-px, px, deep));
-    col += warm * exp(-abs(deep + .015) * 60.) * fbm(vec2(x * 5. - uTime * .8, p.y * 30.)) * uBass * .5 * step(deep, 0.);   // blown sand
+    if (deep < 0.) col += warm * exp(-abs(deep + .015) * 60.) * fbm(vec2(x * 5. - uTime * .8, p.y * 30.)) * uBass * .5;   // blown sand
   }
   return col * (1.08 - .20 * r * r);
 }`;
@@ -1544,13 +1544,14 @@ precision highp float;
 out vec4 outColor;
 uniform vec2 uRes;
 uniform sampler2D uScene, uPrev;
+uniform vec2 uPart;             // how much of the scene's target was drawn: heavy scenes are drawn smaller
 uniform float uKeep, uPush, uTwist, uEcho, uFade;
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   vec2 p = (uv - .5) * uRes;
   float c = cos(uTwist), s = sin(uTwist);
   p = mat2(c, -s, s, c) * p * (1. - uPush);
-  vec3 now = texture(uScene, uv).rgb, old = texture(uPrev, p / uRes + .5).rgb;
+  vec3 now = texture(uScene, min(uv * uPart, uPart - .5 / vec2(textureSize(uScene, 0)))).rgb, old = texture(uPrev, p / uRes + .5).rgb;
   outColor = vec4(mix(mix(now, old, uKeep), max(now, old * uFade), uEcho), 1.);
 }`;
 
@@ -1561,6 +1562,7 @@ out vec4 outColor;
 uniform vec2 uRes, uTex;
 uniform sampler2D uScene, uTrail;
 uniform float uEcho;
+uniform vec2 uPart;
 uniform float uTone;            // 1 = full color, 0 = pale and gentle
 uniform float uBuild;           // 0 to 1 through a musical phrase
 vec3 blur(vec2 uv, float lod) {
@@ -1570,7 +1572,7 @@ vec3 blur(vec2 uv, float lod) {
 }
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
-  vec3 col = .72 * texture(uScene, uv).rgb + mix(.28, .62, uEcho) * texture(uTrail, uv).rgb;
+  vec3 col = .72 * texture(uScene, min(uv * uPart, uPart - .5 / vec2(textureSize(uScene, 0)))).rgb + mix(.28, .62, uEcho) * texture(uTrail, uv).rgb;
   col += (.75 + .7 * uBuild) * (.08 * blur(uv, 1.) + .09 * blur(uv, 3.) + .07 * blur(uv, 4.5));
   // Overall brightness is held near one level, so loud moments do not flash the screen.
   float mean = dot(textureLod(uTrail, vec2(.5), 12.).rgb, vec3(.2126, .7152, .0722));
@@ -1838,9 +1840,23 @@ function move(dt) {
   const goal = PALETTES[settings.follow ? moodPalette(dt) : settings.palette].c;
   colors.forEach((c, i) => rgb(goal[i]).forEach((v, k) => { c[k] += (v - c[k]) * ease(settings.follow ? 0.25 : 3, dt); }));
 }
+// A scene that makes pictures come late on this computer is drawn a little smaller and stretched: light[name] is its share
+// of the full size. It is learned while the scene plays and kept for the next time it comes.
+const light = {};
+let lateRun = { frames: 0, late: 0 }, drawn = [1, 1];
+function lighten(ms) {
+  if (stage.iris < 9 || stage.time < 3 || document.hidden) { lateRun = { frames: 0, late: 0 }; return; }
+  lateRun.frames++; if (ms > 25 && ms < 2000) lateRun.late++;
+  if (lateRun.frames < 360) return;
+  const name = SCENES[stage.now].name;
+  if (lateRun.late > 7) light[name] = Math.max(0.7, (light[name] || 1) - 0.06);
+  lateRun = { frames: 0, late: 0 };
+}
 function drawScene(which, now, radius, side) {
   const prog = progs.scenes[which], u = prog.u;
   pass(prog, scene, { uSpec: specTex, uWave: waveTex, uHist: histTex });
+  gl.viewport(0, 0, drawn[0], drawn[1]);
+  gl.uniform2f(u.uRes, drawn[0], drawn[1]);
   gl.uniform2f(u.uHistAt, history.row, history.part);
   gl.uniform4fv(u.uPlate, sand.modes);
   gl.uniform1f(u.uPlateMix, sand.mix);
@@ -1878,12 +1894,16 @@ function draw(now, dt) {
   gl.bindTexture(gl.TEXTURE_2D, waveTex);
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WAVE, 1, gl.RED, gl.UNSIGNED_BYTE, waveBytes);
 
+  const share = Math.min(light[SCENES[stage.now].name] || 1, stage.iris < 9 ? light[SCENES[stage.old].name] || 1 : 1);
+  drawn = [Math.round(scene.w * share), Math.round(scene.h * share)];
+  const part = [drawn[0] / scene.w, drawn[1] / scene.h];
   if (stage.iris < 9) drawScene(stage.old, now, stage.iris, -1);
   drawScene(stage.now, now, stage.iris, 1);
 
   const u = progs.trail.u;
   pass(progs.trail, trails[1], { uScene: scene.tex, uPrev: trails[0].tex });
   const e = stage.echo;
+  gl.uniform2fv(u.uPart, part);
   gl.uniform1f(u.uKeep, Math.exp(-7 * dt));
   gl.uniform1f(u.uFade, Math.exp(-2.6 * dt));
   gl.uniform1f(u.uEcho, e);
@@ -1896,6 +1916,7 @@ function draw(now, dt) {
   gl.generateMipmap(gl.TEXTURE_2D);
 
   pass(progs.finish, null, { uScene: scene.tex, uTrail: trails[0].tex });
+  gl.uniform2fv(progs.finish.u.uPart, part);
   gl.uniform1f(progs.finish.u.uTone, tone);
   gl.uniform1f(progs.finish.u.uBuild, swell);
   gl.uniform1f(progs.finish.u.uEcho, stage.echo);
@@ -1996,7 +2017,7 @@ let speedMark = { frames: 0, at: 0, late: 0, worst: 0 };   // late: pictures tha
 const note = path => { if (parent !== window && !held) fetch('/report/' + path).catch(() => {}); };
 function noteSpeed() {
   const t = performance.now(), fps = (frames - speedMark.frames) / (t - speedMark.at) * 1000;
-  if (speedMark.at && t - speedMark.at > 5000) note(`speed/${SCENES[stage.now].name}/${fps.toFixed(1)}/${Math.round(scale * 100)}/energy-${mood.energy.toFixed(2)}/minor-${mood.minor.toFixed(2)}/light-${mood.light.toFixed(2)}/loud-${mood.loud.toFixed(2)}-of-${mood.top.toFixed(2)}/tone-${settings.tone.toFixed(2)}/late-${speedMark.late}-worst-${speedMark.worst.toFixed(0)}ms-in-${((t - speedMark.at) / 1000).toFixed(0)}s`);
+  if (speedMark.at && t - speedMark.at > 5000) note(`speed/${SCENES[stage.now].name}/${fps.toFixed(1)}/${Math.round(scale * (light[SCENES[stage.now].name] || 1) * 100)}/energy-${mood.energy.toFixed(2)}/minor-${mood.minor.toFixed(2)}/light-${mood.light.toFixed(2)}/loud-${mood.loud.toFixed(2)}-of-${mood.top.toFixed(2)}/tone-${settings.tone.toFixed(2)}/late-${speedMark.late}-worst-${speedMark.worst.toFixed(0)}ms-in-${((t - speedMark.at) / 1000).toFixed(0)}s`);
   speedMark = { frames, at: t, late: 0, worst: 0 };
 }
 function direct(dt) {
@@ -2071,6 +2092,7 @@ function frame(t) {
   frames++;
   const ms = t - last; last = t;
   if (ms > 25 && ms < 2000 && !document.hidden) { speedMark.late++; speedMark.worst = Math.max(speedMark.worst, ms); }
+  lighten(ms);
   if (!infoEl.hidden) measure(t, ms);
   keepSmooth(ms);
   step(t / 1000, clamp(ms / 1000, 0.001, 0.12));
@@ -2410,8 +2432,8 @@ try {
 function handOver() {
   return structuredClone({
     settings: { ...settings, scene: 0 },
-    round: cycling() ? (settings.scene ? GROUPS[settings.scene - 101] : '') : SCENES[settings.scene - 1].name,
-    scene: SCENES[stage.now].name, time: stage.time, place, mood, notes, feelNow, motion, ears, spectrum, song, colors, tone,
+    round: settings.scene === 0 || settings.scene > 100 ? (settings.scene ? GROUPS[settings.scene - 101] : '') : SCENES[settings.scene - 1].name,
+    scene: SCENES[stage.now].name, time: stage.time, place, mood, notes, feelNow, motion, ears, spectrum, song, colors, tone, light,
   });
 }
 function takeOver(from) {
@@ -2426,7 +2448,7 @@ function takeOver(from) {
   if (cycling() && pool()[from.place] === from.scene) place = from.place;
   stage.time = from.time; showTaste();
   Object.assign(motion, from.motion); Object.assign(ears, from.ears); Object.assign(song, from.song);
-  spectrum.set(from.spectrum); tone = from.tone;
+  spectrum.set(from.spectrum); tone = from.tone; Object.assign(light, from.light);
   colors.forEach((c, i) => from.colors[i]?.forEach((v, j) => { c[j] = v; }));
   $('sens').value = settings.sens; $('vol').value = settings.vol; $('tone').value = settings.tone;
   if (volume) volume.gain.setTargetAtTime(settings.vol ** 2, ctx.currentTime, 0.3);
@@ -2438,7 +2460,7 @@ function drawOnce(i) {
   Object.assign(stage, was);
 }
 // For live.html and for checks from the browser console.
-window.kaleidoscope = { beatMark, form, looks, get swell() { return swell; }, mood, notes, get title() { return title; }, set title(v) { title = v; }, rate, nextScene, handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
+window.kaleidoscope = { beatMark, light, form, looks, get swell() { return swell; }, mood, notes, get title() { return title; }, set title(v) { title = v; }, rate, nextScene, handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
   get beats() { return beats; }, get frameMs() { return frameMs; }, get scale() { return scale; }, get gl() { return gl; } };
 </script>
 </body>
