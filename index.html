@@ -1199,6 +1199,185 @@ vec3 look(vec2 p, float r, float a, float px) {
   return col + starSheet(p * 6. + uDrift * .2, vec2(1., 0.), 77., .1, px * 6., .35) * vec3(.8, 1., .95) * (.05 + 2. * uHigh);
 }`;
 
+// Meadow, for folk and country: wheat in the evening wind. Bass is the wind, and every ear of wheat is a note.
+const MEADOW = STARS + `
+vec3 look(vec2 p, float r, float a, float px) {
+  vec2 sun = vec2(.52, .06);
+  float far = length((p - sun) * vec2(1., 1.25)), up = clamp((p.y + .1) / 1.1, 0., 1.);
+  vec3 low = mix(vec3(1., .52, .20), pal(.35), .3), high = mix(vec3(.13, .17, .36), pal(.85), .35);
+  vec3 col = mix(low * .62, high * .55, pow(up, .55));
+  col += low * (.55 * exp(-far * 2.6) * (1. + .5 * uBass));
+  float cloud = fbm(vec2(p.x * 1.1 + uMorph * .03 + uDrift.x * .1, p.y * 5.5 + 3.));
+  col = mix(col, mix(vec3(1., .60, .38), pal(.2), .35) * (.45 + .5 * exp(-far)), smoothstep(.50, .78, cloud) * .6 * smoothstep(-.05, .3, p.y));
+  col = mix(col, vec3(1., .86, .58) * 1.15, smoothstep(.150, .142, length(p - sun)));
+  // Hills far away.
+  float ridge = -.02 + .10 * noise(vec2(p.x * 1.3 + 4., 1.)) + .03 * noise(vec2(p.x * 5., 2.));
+  col = mix(col, mix(high, low, .45) * .30, smoothstep(px, -px, p.y - ridge));
+  // The windmill turns with the music.
+  vec2 m = p - vec2(-.95, .43);
+  float leg = max(abs(abs(m.x) - .025 - .16 * clamp(-m.y / .6, 0., 1.)) - .006, max(m.y, -m.y - .62));
+  float rungs = max(abs(fract(m.y * 7.) - .5) / 7. - .004, max(abs(m.x) - .03 - .16 * clamp(-m.y / .6, 0., 1.), max(m.y, -m.y - .62)));
+  float fan = atan(m.y, m.x) + uTime * .25 + uTravel * 1.6, rad = length(m);
+  float blade = max(abs(fract(fan * 12. / TAU) - .5) * TAU / 12. * rad - .30 * TAU / 12. * rad, max(rad - .20, .045 - rad));
+  float tail = max(abs(m.y) - .012 - .05 * smoothstep(.22, .30, m.x), max(-m.x, m.x - .32));
+  col = mix(col, high * .10, smoothstep(px, -px, min(min(leg, rungs), min(min(blade, tail), abs(rad - .20) - .004))));
+  // Rows of wheat, from far to near.
+  for (float i = 0.; i < 8.; i++) {
+    float near = i / 7., size = mix(.09, .50, near * near), base = mix(-.10, -1.15, pow(near, 1.25));
+    float ground = base + .05 * noise(vec2(p.x * 1.4 + i * 3., i));
+    float y = (p.y - ground) / size, dens = 1. / (size * .20);
+    if (y > 1.35) continue;
+    float gust = noise(vec2(p.x * 1.1 - uTime * .55 - uTravel * 1.2 + i * .15, i * .4 + uMorph * .1));
+    float bend = (.10 + .75 * gust * (.45 + .8 * uBass)) * max(y, 0.) * max(y, 0.) * size * .75;
+    vec3 gold = mix(vec3(.95, .60, .18), pal(.25 + .1 * i), .28);
+    float lit = .22 + .55 * exp(-abs(p.x - sun.x) * 1.1) * (1. - .55 * near);
+    for (float k = 0.; k < 2.; k++) {
+      float x = (p.x - bend) * dens + k * .5 + i * 17.3 + uDrift.x * .2, id = floor(x);
+      vec2 h = hash2(vec2(id, i + 30. * k));
+      float f = (fract(x) - .5 - (h.x - .5) * .5) * .20, tall = .78 + .40 * h.y;      // in units of size
+      float level = texture(uSpec, vec2(h.x * .96 + .02, .5)).r, soft = px / size;
+      float stem = smoothstep(.010 + soft, .010 - soft, abs(f)) * step(y, tall);
+      float e = (y - tall + .13) / .15;                                                     // the ear
+      float grain = .030 * sqrt(max(1. - e * e, 0.)) * (.72 + .28 * abs(sin(e * 11.)));
+      float ear = smoothstep(grain + soft, grain - soft, abs(f)) * step(abs(e), 1.);
+      float beard = smoothstep(.004 + soft, 0., abs(abs(f) - .05 * (e - .2))) * step(.2, e) * step(e, 1.9) * .5;
+      col = mix(col, gold * lit * (.35 + .5 * y), stem * .9);
+      col = mix(col, gold * (lit * 1.25 + 1.5 * level * level) + vec3(1., .75, .4) * .25 * level, max(ear, beard));
+    }
+    float body = .50 + .10 * noise(vec2(p.x * dens * .5, i));
+    col = mix(col, gold * lit * (.10 + .42 * clamp(y, 0., 1.)) * (.65 + .7 * noise(vec2((p.x - bend) * dens * 1.6, y * 3.))), smoothstep(body + .2, body - .15, y));
+  }
+  // Highs: fireflies and pollen in the last light.
+  for (float i = 0.; i < 2.; i++) {
+    vec2 k = (p + .07 * vec2(sin(uMorph * .7 + p.y * 4. + i), cos(uMorph * .6 + p.x * 4.))) * (3. + 1.6 * i) + vec2(uTime * .06, -uTime * .04);
+    col += starSheet(k, vec2(1., .2), i + 91., .1, px * (3. + 1.6 * i), .4) * vec3(1., .85, .4) * (.10 + 2.6 * uHigh) * smoothstep(.5, -.3, p.y);
+  }
+  return col;
+}`;
+
+// Wires, for slow country and folk: birds on the telegraph wires at dusk, like notes on a staff.
+const WIRES = STARS + `
+vec3 look(vec2 p, float r, float a, float px) {
+  float go = uTravel * .35 + uTime * .025, up = clamp(p.y * .5 + .5, 0., 1.);
+  vec3 glow = mix(vec3(1., .42, .22), pal(.3), .4), sky = mix(vec3(.05, .09, .24), pal(.9), .3);
+  vec3 col = mix(glow * .75, sky * .5, smoothstep(.05, .95, up));
+  col += starSheet(p * 4.5 + vec2(go * .3, 0.), vec2(1., 0.), 15., 0., px * 4.5, .6) * (.25 + 1.6 * uHigh) * smoothstep(.1, .8, p.y);
+  float cloud = fbm(vec2(p.x * .8 + go * .25, p.y * 4.2) + vec2(uMorph * .02, 6.));
+  col = mix(col, mix(glow, pal(.6), .4) * (.55 + .30 * uBass), smoothstep(.46, .80, cloud) * .55 * smoothstep(1., -.2, p.y));
+  // Land: three ranges, darker as they come nearer.
+  for (float i = 0.; i < 3.; i++) {
+    float x = p.x * (1. + .5 * i) + go * (.25 + .5 * i) + i * 9.;
+    float h = -.52 - .14 * i + .20 * noise(vec2(x * 1.1, i)) + .035 * noise(vec2(x * 7., i)) + .03 * i * noise(vec2(x * 24., i));
+    col = mix(col, mix(glow * .28, sky * .16, .35 + .3 * i) * (1. - .28 * i), smoothstep(px, -px, p.y - h));
+  }
+  vec3 ink = sky * .05 + vec3(.012, .010, .016);
+  float x = p.x + go, span = 1.9, u = fract(x / span) * 2. - 1., id = floor(x / span);
+  float tower = floor(x / span + .5), post = abs(x - tower * span);
+  // The five wires hang between the poles; each one shakes with its own part of the music.
+  for (float i = 0.; i < 5.; i++) {
+    float part = (i + .5) / 5., level = texture(uSpec, vec2(part, .5)).r;
+    float hang = .50 - .17 * i, sag = (.10 + .015 * i) * (1. - u * u);
+    float shake = level * level * .022 * sin(u * PI * (3. + 2. * i)) * sin(uTime * (7. + 3. * i));
+    float y = hang - sag - shake, dist = abs(p.y - y);
+    col += pal(part) * level * level * (.30 * exp(-dist * 45.) + .55 * exp(-dist * 160.));
+    col = mix(col, mix(ink, pal(part) * 1.2 + .15, level * level * .85), smoothstep(.0045 + px, .0045 - px, dist));
+    // Birds: a place on the wire is a note; it hops when the note plays.
+    float place = x * 5.2 + i * .37, seat = floor(place);
+    vec2 h = hash2(vec2(seat, i + 60.));
+    float middle = (seat + .5 - i * .37) / 5.2;
+    if (h.x < .26 && abs(middle - floor(middle / span + .5) * span) > .24) {
+      float song = texture(uSpec, vec2(h.y * .9 + .05, .5)).r;
+      float w = fract(middle / span) * 2. - 1., wire = hang - (.10 + .015 * i) * (1. - w * w);
+      float side = h.y < .5 ? 1. : -1., size = .85 + .35 * hash2(h).x;
+      vec2 b = (vec2(x - middle, p.y - wire - .031 * size - .075 * song * song)) / size;
+      b.x *= side;
+      vec2 t = rot(.62) * b;
+      float body = (length(t * vec2(.60, 1.)) - .0205) * .8;
+      float head = length(b - vec2(.024, .027)) - .0135;
+      float beak = max(abs(b.y - .027) - .0052 + .30 * max(b.x - .034, 0.), max(.030 - b.x, b.x - .051));
+      vec2 q = rot(.80) * (b + vec2(.016, .012));
+      float tail_ = max(abs(q.y) - .0058 - .05 * max(-q.x - .02, 0.), max(q.x, -q.x - .056));
+      // Singing, it lifts its wings.
+      vec2 v = rot(1.9 + .5 * sin(uTime * 9. + h.y * 9.)) * (b - vec2(-.002, .008));
+      float wing = max(abs(v.y) - .013 * (1. - v.x / .060), max(-v.x, v.x - .060 * smoothstep(.35, .75, song)));
+      float bird = min(min(body, head), min(min(beak, tail_), wing));
+      col = mix(col, ink, smoothstep(px, -px, bird * size));
+      col += pal(h.y) * song * song * .8 * exp(-max(bird, 0.) * 60.) * smoothstep(-px, px * 2., bird) * smoothstep(.095, .05, abs(x - middle));
+    }
+  }
+  // Poles.
+  float wood = max(post - .020 - .006 * (.7 - p.y), p.y - .66);
+  for (float i = 0.; i < 5.; i++) {
+    wood = min(wood, max(abs(p.y - .480 + .17 * i) - .009, post - .15 + .012 * i));
+    wood = min(wood, max(abs(post - .125 + .012 * i) - .008, abs(p.y - .500 + .17 * i) - .016));
+  }
+  col = mix(col, ink, smoothstep(px, -px, wood));
+  // Grass by the road.
+  float blade = noise(vec2(x * 60., 3.)) * .10 + noise(vec2(x * 17., 8.)) * .09 + .02 * uBass;
+  return mix(col, ink, smoothstep(.02, -.02, p.y + 1.0 - blade));
+}`;
+
+// Quilt, for lively country and bluegrass: stitched patches. Every patch is a note, and bass puffs the cloth.
+const QUILT = STARS + `
+vec3 look(vec2 p, float r, float a, float px) {
+  vec2 q = rot(.10 * sin(uMorph * .07) + .12) * p * (1.25 - .05 * uBass) + vec2(uTravel * .22 + uTime * .02, uDrift.y * .15 + uMorph * .02);
+  q += .012 * vec2(noise(q * 3. + uMorph * .1), noise(q * 3. + 8.));                      // cloth never lies quite straight
+  vec2 block = floor(q), f = (fract(q) - .5) * 2.;
+  vec2 bh = hash2(block + 3.);
+  float frame = 1. - max(abs(f.x), abs(f.y)), patch_ = 0., seam = 9.;
+  vec2 g = f / .84;
+  if (frame < .16) {                                                                          // the strips between the blocks
+    vec2 s = step(.84, abs(f));
+    patch_ = s.x * s.y > .5 ? 50. : 51.;
+    seam = min(min(abs(abs(f.x) - .84), abs(abs(f.y) - .84)), frame + .02);
+  } else if (bh.x < .36) {                                                                   // a star
+    vec2 k = g * 2., cell = floor(k), u = fract(k) - .5, c = cell + .5;
+    vec2 m = abs(c);
+    patch_ = m.x < 1. && m.y < 1. ? 1. : m.x > 1. && m.y > 1. ? 2. : 3.;
+    seam = (.5 - max(abs(u.x), abs(u.y))) * .5;
+    if (patch_ > 2.5) {
+      vec2 v = u * sign(c);
+      float cut = m.x > 1. ? v.x + .5 - (v.y + .5) * 1. : v.y + .5 - (v.x + .5);
+      patch_ = cut > 0. ? 4. : 3.;
+      patch_ += m.x > 1. ? 0. : 2.;
+      seam = min(seam, abs(cut) * .35);
+    }
+  } else if (bh.x < .70) {                                                                   // a pinwheel
+    float A = (atan(g.y, g.x) / PI + 1.) * 4., k = floor(A);
+    patch_ = 10. + mod(k, 2.) + 2. * floor(k / 4.);
+    seam = min(length(g) * min(fract(A), 1. - fract(A)) * PI / 4., 1. - max(abs(g.x), abs(g.y)));
+  } else {                                                                                    // a log cabin
+    float m = max(abs(g.x), abs(g.y)) * 4., ringNo = floor(m);
+    float edge = abs(g.x) > abs(g.y) ? (g.x > 0. ? 0. : 1.) : (g.y > 0. ? 2. : 3.);
+    patch_ = 20. + ringNo * 4. + (ringNo < 1. ? 0. : edge);
+    seam = min(min(fract(m), 1. - fract(m)) / 4., ringNo < 1. ? 9. : abs(abs(g.x) - abs(g.y)) * .7);
+  }
+  vec2 h = hash2(vec2(patch_ * 1.7, bh.y * 40. + (patch_ > 40. ? -bh.y * 40. : 0.)));
+  float level = texture(uSpec, vec2(h.x * .94 + .03, .5)).r;
+  // Cloth: old dyes, leaning to the palette, each with a small print.
+  float dye = h.y * 6.;
+  vec3 old = dye < 1. ? vec3(.62, .10, .08) : dye < 2. ? vec3(.10, .17, .36) : dye < 3. ? vec3(.86, .74, .52) : dye < 4. ? vec3(.78, .48, .12) : dye < 5. ? vec3(.16, .32, .22) : vec3(.46, .22, .30);
+  vec3 cloth = mix(old, pal(h.x), .38);
+  vec2 w = q * 26.;
+  float kind = fract(h.x * 7.3), print = 0.;
+  if (kind < .28) print = smoothstep(.26, .20, length(fract(w * .7) - .5));
+  else if (kind < .52) print = .5 * (step(.5, fract(w.x * .5)) + step(.5, fract(w.y * .5)));
+  else if (kind < .74) print = smoothstep(.12, .06, abs(fract((w.x + w.y) * .5) - .5));
+  cloth = mix(cloth, mix(vec3(.95, .88, .72), cloth, .35), print * .45);
+  float weave = .92 + .08 * sin(q.x * 420.) * sin(q.y * 420.) * smoothstep(.006, .002, px);
+  float puff = smoothstep(0., .16 + .05 * uBass, seam);
+  vec3 col = cloth * weave * (.16 + .26 * puff + (.10 + .10 * puff) * uBass);
+  col += cloth * level * level * (.35 + 1.15 * puff);
+  // Light from a window slides over the folds.
+  float fold = fbm(q * 1.3 + vec2(uMorph * .06, 0.));
+  col *= .55 + .95 * fold;
+  // Stitches: a dashed thread beside each seam. Highs make them glint.
+  float dash = smoothstep(.18, .26, abs(fract((q.x + q.y) * 17.) - .5));
+  float thread = smoothstep(.007 + px, .007 - px * .5, abs(seam - .040)) * dash;
+  col = mix(col, vec3(1., .93, .78) * (.34 + .5 * level + 1.3 * uHigh), thread * .85);
+  return col * smoothstep(-.004, .012, seam);
+}`;
+
 // Shared by every scene, so that a scene change meets on one edge.
 const START = `
 void main() {
@@ -1279,11 +1458,14 @@ const SCENES = [
   { name: 'Peacock', group: 'Mirrors', code: PEACOCK + MIRRORS },
   { name: 'Fireworks', group: 'Places', code: FIREWORKS + PLACE },
   { name: 'Koi', group: 'Places', code: KOI + PLACE },
+  { name: 'Meadow', group: 'Places', code: MEADOW + PLACE },
+  { name: 'Wires', group: 'Places', code: WIRES + PLACE },
+  { name: 'Quilt', group: 'Classics', code: QUILT + PLACE },
 ];
 const GROUPS = ['Mirrors', 'Stars', 'Classics', 'Places'];
 // The full round never shows two scenes of one group in a row.
 const ROUND = ['Glass', 'Warp', 'Prism', 'Lace', 'Galaxy', 'Tunnel', 'Ink', 'Aurora', 'Waves', 'Crystal', 'Nebula', 'Spectrum',
-  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi'];
+  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi', 'Quilt', 'Meadow', 'Crystal', 'Wires'];
 
 // Pass 2: soft light trails that float outward. This also smooths sudden changes.
 const TRAIL = `#version 300 es
@@ -1665,6 +1847,9 @@ const CHARACTER = {
   Rose: [.5, /rose|church|cathedral|window|glass|hymn|choir|bell|ave maria/], Jellies: [.2, /sea|ocean|deep|water|dream|float|drift|blue|jelly/, .5],
   Peacock: [.55, /peacock|feather|bird|india|raga|sitar|jewel|emerald|pride/], Fireworks: [.8, /firework|celebrat|party|new year|july|anthem|boom|victory|festival/, .7],
   Koi: [.25, /koi|pond|fish|garden|zen|japan|water|lotus|lily|still|calm/, .3],
+  Meadow: [.42, /country|folk|field|meadow|harvest|farm|grass|barley|gold|summer|home|denver|cash|seeger/, .2, .4],
+  Wires: [.3, /bird|wire|fly|wind|highway|road|lonesome|train|travel|dylan|guthrie|willie nelson/, .65, .3],
+  Quilt: [.62, /country|barn|fiddle|banjo|bluegrass|quilt|patch|jolene|dolly|hank|mountain|river/, .15, .8],
   Lanterns: [.3, /lantern|night|wish|light|sky|hope|float|paper|moon|lake/, .35, .2],
   Strings: [.28, /symphon|concerto|sonata|quartet|orchestra|piano|violin|cello|guitar|acoustic|classical|bach|mozart|beethoven|chopin|vivaldi|nocturne/, .45, 0],
 };
