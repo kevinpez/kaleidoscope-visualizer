@@ -26,9 +26,9 @@ The Tone slider runs from soft and pale (left) to full color (right). On the NUC
 | Round | Scenes |
 | --- | --- |
 | Mirrors | Glass, Ink, Lace, Crystal |
-| Stars | Warp (star flight), Nebula (gas clouds), Galaxy (turning spiral) |
-| Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Prism (white light split into the pitches) |
-| Places | Hills (the last seconds as a landscape), Aurora (northern lights over a lake), Rain (every note a drop on dark water), Skyline (every note a house with lit windows), Fire |
+| Stars | Warp (star flight), Nebula (gas clouds), Galaxy (turning spiral), Sun (every note a flame from the rim) |
+| Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Prism (white light split into the pitches), Strings (classical and acoustic: bowed threads) |
+| Places | Hills (the last seconds as a landscape), Aurora (northern lights over a lake), Rain (every note a drop on dark water), Skyline (every note a house with lit windows), Fire (flames as high as their notes, over glowing coals), Lava (plates on the melt; bass opens the cracks), Smoke (jazz and blues: a lamp in a dark room), Neon (electronic: gates of light over a wet floor) |
 
 **Cycle** picks from Everything or one round. It changes when a new song or a new part of the song starts, or after 30 to 50 seconds.
 
