@@ -15,7 +15,7 @@ export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNT
 HERE=$(dirname -- "$(realpath -- "$0")")
 APP=org.mozilla.firefox PORT=8137
 PROFILE="$HOME/.var/app/$APP/kaleidoscope-profile"
-MUSIC_PROFILE="$HOME/.var/app/$APP/kaleidoscope-music-profile" MUSIC=kaleidoscope-music.service
+MUSIC_PROFILE="$HOME/.var/app/$APP/kaleidoscope-music-profile" MUSIC=kaleidoscope-music.service KEEP=kaleidoscope-keep.service
 PAGE=kaleidoscope-page.service SCREEN=kaleidoscope-screen.service
 
 pids() { pgrep -u "$(id -u)" -f -- "--profile ${1:-$PROFILE}" || true; }
@@ -23,7 +23,7 @@ close_music() {
   local p
   p=$(pids "$MUSIC_PROFILE"); [ -z "$p" ] || kill $p 2>/dev/null || true
   for _ in $(seq 40); do [ -n "$(pids "$MUSIC_PROFILE")" ] || break; sleep 0.2; done
-  systemctl --user stop "$MUSIC" 2>/dev/null || true
+  systemctl --user stop "$KEEP" "$MUSIC" 2>/dev/null || true
   systemctl --user reset-failed "$MUSIC" 2>/dev/null || true
 }
 running() { systemctl --user is-active --quiet "$SCREEN" || [ -n "$(pids)" ]; }
@@ -39,6 +39,21 @@ close_it() {
 prefs='' link='' sound=''
 case "${1:-}" in
   off) close_music; close_it; echo closed; exit 0;;
+  keep)   # started by "youtube": press play when the next song was loaded but stays paused
+    player=org.mpris.MediaPlayer2.Player at=/org/mpris/MediaPlayer2 last='' since=0 tries=0
+    declare -A played=()
+    while sleep 4; do
+      for bus in $(busctl --user list --no-legend | grep -o '^org\.mpris[^ ]*firefox[^ ]*' || true); do
+        state=$(busctl --user get-property "$bus" $at $player PlaybackStatus 2>/dev/null) || continue
+        song=$(busctl --user get-property "$bus" $at $player Metadata 2>/dev/null | grep -o 'xesam:url" s "[^"]*"' || true)
+        if [[ $state == *Playing* ]]; then played[$bus]=1; last=$song tries=0; continue; fi
+        # Paused in the middle of a song is somebody's wish; only a pause on a new song is a stall.
+        if [ -n "${played[$bus]:-}" ] && [ -n "$song" ] && [ "$song" != "$last" ] && [ $tries -lt 5 ]; then
+          tries=$((tries + 1)); echo "next song was paused: pressing play"
+          busctl --user call "$bus" $at $player Play || true
+        fi
+      done
+    done; exit;;
   status) running && echo showing || echo "not showing"; exit 0;;
   on) query='play=demo&volume=0';;
   loud) query='play=demo&volume=0.6';;
@@ -93,6 +108,7 @@ firefox_profile "$PROFILE" "$prefs"
 if [ -n "$link" ]; then
   # The music plays in its own window, underneath the picture.
   firefox_profile "$MUSIC_PROFILE" ''
+  systemd-run --user --quiet --collect --unit="$KEEP" "$HERE/nuc.sh" keep
   before=$(pactl list short sink-inputs | wc -l)
   systemd-run --user --quiet --collect --unit="$MUSIC" \
     flatpak run "$APP" --no-remote --profile "$MUSIC_PROFILE" "$link"

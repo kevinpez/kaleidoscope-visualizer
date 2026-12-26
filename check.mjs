@@ -45,9 +45,10 @@ const ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise(r => { ws.
 let id = 0; const waits = {};
 ws.onmessage = e => { const m = JSON.parse(e.data); waits[m.id]?.(m.result); };
 const ev = expression => new Promise(r => {
-  waits[++id] = m => r(m.result?.value);
+  waits[++id] = m => { if (!m || m.exceptionDetails) console.log('page said:', JSON.stringify(m).slice(0, 600)); r(m?.result?.value); };
   ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
 });
+for (let ready = false; !ready; await sleep(100)) ready = await ev("typeof look === 'function' && document.readyState === 'complete'");
 // The longest time the running picture stood still.
 await ev(`window.gap = 0; { let was = -1, at = 0; setInterval(() => {
   const n = shown?.contentWindow.kaleidoscope?.frames;
