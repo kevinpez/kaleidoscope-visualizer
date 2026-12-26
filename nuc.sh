@@ -6,7 +6,7 @@
 #   nuc.sh youtube LINK   play a YouTube video, playlist or live stream and move with it
 #   nuc.sh off         close it; the page underneath is still there
 #   nuc.sh status
-# After on, loud or listen you can add a scene (glass, warp, hills...), a round (everything, mirrors, stars, classics) tone=0 to tone=100 (soft to full color),
+# After on, loud or listen you can add a scene (glass, warp, hills...), a round (everything, mirrors, stars, classics, places) tone=0 to tone=100 (soft to full color),
 # sound=0 to sound=100 (the NUC's own volume) and "info".
 # It has its own Firefox profile and touches no other window or service.
 set -eu
@@ -84,7 +84,7 @@ for word in "${@:2}"; do
     sound=[0-9]*) sound=${word#sound=}; [[ $sound =~ ^[0-9]+$ && $sound -le 100 ]] || { echo "sound goes from 0 to 100" >&2; exit 2; };;
     info) query="$query&info";;
     tone=[0-9]*) query="$query&tone=$(awk -v t="${word#tone=}" 'BEGIN { print t / 100 }')";;
-    auto|everything|mirrors|stars|classics|glass|ink|lace|crystal|warp|nebula|galaxy|tunnel|waves|spectrum|plate|hills|prism|aurora) query="$query&scene=$word";;
+    auto|everything|mirrors|stars|classics|glass|ink|lace|crystal|warp|nebula|galaxy|tunnel|waves|spectrum|plate|hills|prism|aurora|places|rain|skyline|fire) query="$query&scene=$word";;
     *) echo "unknown word: $word" >&2; exit 2;;
   esac
 done

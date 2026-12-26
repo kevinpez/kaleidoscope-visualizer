@@ -441,7 +441,8 @@ vec3 look(vec2 p, float r, float a, float px) {
   vec2 cell = vec2(A * 16., (deep + uTravel * 7.) * 2.4);
   vec2 id = vec2(mod(floor(cell.x), 16.), floor(cell.y)), f = abs(fract(cell) - .5);
   vec2 h = hash2(id + 3.);
-  float level = texture(uSpec, vec2(h.x, .5)).r;
+  // Far tiles still show the sound of a moment ago, so every note runs down the tunnel.
+  float level = texture(uHist, vec2(h.x * .97 + .015, (uHistAt.x + .5 - uHistAt.y - min(deep * 2.6, 44.)) / 48.)).r;
   float soft = clamp(px * 9. / R, 0., .3);
   float edge = .5 - max(f.x, f.y);
   float body = smoothstep(.03, .07 + soft, edge);
@@ -449,6 +450,12 @@ vec3 look(vec2 p, float r, float a, float px) {
   vec3 c = pal(h.x);
   vec3 col = c * body * (.07 + .3 * level + 1.5 * level * level) * (.55 + .6 * edge * 2.);
   col += mix(c, vec3(1.), .35) * rim * (.04 + .55 * level);
+  // Polished tiles: a slow light slides over them, each a little differently.
+  vec2 tilt = fract(cell) - .5;
+  float shine = pow(max(0., cos(A * TAU - uMorph * .5 + (h.y - .5) * 1.2 + tilt.x * .5)), 14.) * smoothstep(.55, 0., abs(tilt.y + (h.x - .5) * .5));
+  col += mix(c, vec3(1.), .6) * shine * body * (.05 + .22 * uMid + .2 * level);
+  float lamp = pow(.5 + .5 * cos((cell.y - 1.) * TAU / 6.), 40.);
+  col += pal(.55) * lamp * body * .16 * (1. + 2. * uBass);
   col += pal(.85) * (1. - body) * (.03 + .55 * uHigh);
   col *= smoothstep(.05, .55, R);
   float end = exp(-R * R / (.008 + .05 * uBass));
@@ -643,6 +650,105 @@ vec3 look(vec2 p, float r, float a, float px) {
   return col + pal(.8) * uHigh * .5 * smoothstep(.36, .5, wave) * (.3 + deep);
 }`;
 
+// Rain: drops on dark water with lights above it. Every drop is a note, and its rings carry that note's color.
+const RAIN = STARS + `
+vec3 look(vec2 p, float r, float a, float px) {
+  vec2 bend = .10 * vec2(noise(p * 2.2 + uMorph * .25), noise(p * 2.2 + 9. - uMorph * .22)) - .05;
+  bend *= .5 + 1.1 * uBass;
+  vec3 rings = vec3(0.);
+  for (float i = 0.; i < 5.; i++) {
+    float size = 1.1 + .55 * i;
+    vec2 x = rot(i * 1.3) * p * size + i * 5.7, id = floor(x);
+    vec2 h = hash2(id + i * 17.);
+    float clock = uTime * (.32 + .12 * h.y) + h.x * 7., t = fract(clock);
+    vec2 k = hash2(id + floor(clock) * 3.1 + i * 7.);
+    vec2 d = fract(x) - .5 - (k - .5) * .35;
+    float level = texture(uSpec, vec2(k.x, .5)).r, far = length(d), front = t * .34;
+    float on = level * level * (1. - t) * smoothstep(0., .06, t) * smoothstep(.36, .30, far);
+    float q = (far - front) * 15.;
+    float wave = sin(q * 4.2) * exp(-q * q);
+    bend += (d / max(far, .01)) * wave * on * .16 / size * 2.;
+    rings += pal(k.x) * on * (max(wave, 0.) * .85 + 1.6 * exp(-far * far * 900. / (1. + 40. * t)) * (1. - t));
+  }
+  vec2 m = p + bend * 1.6;
+  // The lights that the water mirrors.
+  vec3 col = mix(pal(.95), pal(.7), smoothstep(-1., 1., m.y)) * .05;
+  for (float i = 0.; i < 9.; i++) {
+    vec2 h = hash2(vec2(i, 61.)), c = (h - .5) * vec2(3.4, 1.9);
+    c += .10 * vec2(sin(uMorph * .2 + i * 2.), cos(uMorph * .17 + i));
+    vec2 d = (m - c) * vec2(1., .55);
+    float level = texture(uSpec, vec2((i + .5) / 9., .5)).r;
+    col += pal((i + .5) / 9.) * (.03 + .55 * level * level) * (.6 * exp(-dot(d, d) * 16.) + 1.1 * smoothstep(.085, .07, length(d)));
+  }
+  col += pal(.8) * smoothstep(.02, .16, bend.x + bend.y) * (.04 + .22 * uHigh);
+  return col + rings;
+}`;
+
+// Skyline: a city at night by the water. Every house is a note, and its windows go on with it.
+const SKYLINE = STARS + `
+vec3 city(vec2 p, float px) {
+  vec3 col = mix(pal(.25) * .16, pal(.95) * .05, smoothstep(-.3, .75, p.y));
+  col += starSheet(p * 5. + uDrift * .2, vec2(1., 0.), 5., 0., px * 5., .7) * smoothstep(-.1, .5, p.y);
+  float moon = length(p - vec2(.75, .55));
+  col += mix(pal(.45), vec3(1.), .5) * (smoothstep(.13, .125, moon) * (.5 + .5 * noise(p * 14.)) + .10 * exp(-moon * 4.) * (1. + 2. * uBass));
+  for (float i = 0.; i < 4.; i++) {
+    float size = 8.5 - 1.7 * i, x = p.x * size + uTravel * (1.2 + 1.4 * i) + i * 31.;
+    float id = floor(x), f = fract(x);
+    vec2 h = hash2(vec2(id, i + 40.)), k = hash2(vec2(id, i + 80.));
+    float level = texture(uSpec, vec2(h.x, .5)).r;
+    float wide = .36 + .13 * h.y, tall = (.10 + .62 * k.x * k.x) * (1. - .17 * i) + .13 * level;
+    float y = p.y + .30, side = abs(f - .5);
+    float top = tall + .05 * step(.6, k.y) * step(side, wide * .5);
+    float house = smoothstep(px * size, -px * size, side - wide) * smoothstep(px, -px, y - top);
+    vec3 c = pal(h.x);
+    vec3 wall = mix(pal(.95), c, .3) * (.018 + .012 * i) * (1. + 2. * exp((y - top) * 9.));
+    // Windows.
+    vec2 g = vec2((f - .5) * 15. / 1.2, y * size * 5.5), cell = floor(g), w = abs(fract(g) - .5);
+    float on = step(hash2(cell + vec2(id * 3.7, i * 11.)).x, .10 + .75 * level);
+    float pane = smoothstep(.36, .28, max(w.x, w.y)) * step(side, wide - .05) * step(y, tall - .02);
+    wall += mix(c, vec3(1., .85, .6), .35) * pane * on * (.16 + 1.0 * level) * (.45 + .18 * i);
+    // Highs: a light on the tallest roofs.
+    vec2 d = vec2((f - .5) / size, y - top - .012);
+    float lamp = step(.45, k.x);
+    col = mix(col, wall, house);
+    col += pal(.02) * lamp * (.12 + 1.5 * uHigh) * exp(-dot(d, d) * 9000.);
+    col += pal(.3) * .035 * exp(-abs(y - .02) * 9.) * (.4 + uBass) * (1. - .2 * i);      // haze between the rows
+  }
+  return col;
+}
+vec3 look(vec2 p, float r, float a, float px) {
+  const float SHORE = -.30;
+  if (p.y > SHORE) return city(p, px);
+  float deep = SHORE - p.y;
+  float wave = noise(vec2(p.x * 4., deep * 46. / (1. + 2.5 * deep) + uTime * 1.1)) - .5;
+  vec2 m = vec2(p.x + wave * (.03 + .13 * uBass) * (.3 + deep), SHORE + deep * 1.15 + wave * .07);
+  return city(m, px * 2.) * (.62 - .4 * deep) + pal(.9) * .010 + pal(.4) * uHigh * .4 * smoothstep(.36, .5, wave) * deep;
+}`;
+
+// Fire: flames as high as their pitch is loud, low notes in the middle. Highs throw sparks.
+const FIRE = STARS + `
+vec3 look(vec2 p, float r, float a, float px) {
+  float x = p.x * (1. + .06 * sin(uMorph * .3)), at = clamp(sqrt(x * x + .01) * .56, .02, .98);
+  float level = .5 * texture(uSpec, vec2(at, .5)).r + .25 * texture(uSpec, vec2(max(at - .05, .01), .5)).r + .25 * texture(uSpec, vec2(min(at + .05, .99), .5)).r;
+  float y = p.y + 1.02, rise = uTime * .9 + uTravel * 3.;
+  vec2 q = vec2(x * 2.3, y * 1.35 - rise);
+  float w1 = fbm(q + vec2(0., rise * .25)), w2 = fbm(q * 1.7 + 5. + vec2(w1 * 1.6, -rise * .4));
+  float tall = .42 + .95 * level + .45 * uBass * exp(-x * x * 1.6);
+  float body = (w1 * .75 + w2 * .85) * 1.25 - y / tall * .92 + .20;
+  float heat = smoothstep(.05, 1.25, body) * (.72 + .5 * w2);
+  float vein = pow(1. - abs(2. * w2 - 1.), 3.);
+  vec3 col = pal(.95) * .03 * (1. - .4 * p.y) + pal(.05) * .10 * exp(-y * 1.1) * (.5 + uBass);
+  vec3 flame = mix(mix(vec3(.55, .03, .02), pal(.05), .35), mix(vec3(1., .28, .03), pal(.32), .3), smoothstep(.08, .42, heat));
+  flame = mix(flame, mix(vec3(1., .66, .14), pal(.5), .25), smoothstep(.42, .85, heat));
+  col += flame * smoothstep(.0, .5, heat) * (.22 + .75 * vein * (.4 + heat) + .5 * level * heat);
+  // Sparks ride up on the hot air.
+  for (float i = 0.; i < 3.; i++) {
+    vec2 s = vec2(p.x + .10 * sin(p.y * 3. + uMorph + i * 2.) + .05 * noise(p * 4. + rise), p.y - rise * (.32 + .13 * i)) * (3.2 + 1.7 * i);
+    col += starSheet(s, vec2(0., 1.), i + 21., 1.2, px * (3.2 + 1.7 * i), .35 + .45 * uHigh) * mix(pal(.35), vec3(1., .55, .2), .7) * (.5 + 1.8 * uHigh + .5 * uBass) * smoothstep(1.3, -.4, p.y);
+  }
+  return col;
+}`;
+
 // Shared by every scene, so that a scene change meets on one edge.
 const START = `
 void main() {
@@ -697,15 +803,18 @@ const SCENES = [
   { name: 'Waves', group: 'Classics', code: WAVES + OPEN, echo: 1 },
   { name: 'Spectrum', group: 'Classics', code: SPECTRUM + OPEN },
   { name: 'Plate', group: 'Classics', code: PLATE + OPEN },
-  { name: 'Hills', group: 'Classics', code: HILLS + OPEN },
+  { name: 'Hills', group: 'Places', code: HILLS + OPEN },
   // New scenes go at the end: people's saved choice is a place in this list.
   { name: 'Prism', group: 'Classics', code: PRISM + OPEN },
-  { name: 'Aurora', group: 'Stars', code: AURORA + OPEN },
+  { name: 'Aurora', group: 'Places', code: AURORA + OPEN },
+  { name: 'Rain', group: 'Places', code: RAIN + OPEN },
+  { name: 'Skyline', group: 'Places', code: SKYLINE + OPEN },
+  { name: 'Fire', group: 'Places', code: FIRE + OPEN },
 ];
-const GROUPS = ['Mirrors', 'Stars', 'Classics'];
+const GROUPS = ['Mirrors', 'Stars', 'Classics', 'Places'];
 // The full round never shows two scenes of one group in a row.
 const ROUND = ['Glass', 'Warp', 'Prism', 'Lace', 'Galaxy', 'Tunnel', 'Ink', 'Aurora', 'Waves', 'Crystal', 'Nebula', 'Spectrum',
-  'Glass', 'Plate', 'Warp', 'Hills'];
+  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire'];
 
 // Pass 2: soft light trails that float outward. This also smooths sudden changes.
 const TRAIL = `#version 300 es
@@ -1136,13 +1245,14 @@ const sceneNumber = name => SCENES.findIndex(x => x.name === name);
 let place = 0;                    // where we are in the round
 const firstScene = cycling() ? sceneNumber(pool()[0]) : settings.scene - 1;
 const stage = { now: firstScene, old: firstScene, want: firstScene, iris: 9, change: 0, time: 0, echo: SCENES[firstScene].echo || 0 };
-// How intense each scene feels, 0 to 1, and words in a song title that call for it.
+// How intense each scene feels, 0 to 1; words in a song title that call for it; and for some, how sad (1) or happy (0).
 const CHARACTER = {
   Glass: [.55, /glass|colou?r|church/], Ink: [.35, /ink|paint|dream|river|blood/], Lace: [.4, /lace|dance|wedding|flower|rose/], Crystal: [.7, /crystal|diamond|ice/],
   Warp: [.95, /run|fly|fast|speed|space|rocket|interstellar/], Nebula: [.15, /cloud|sky|heaven|breathe|gig/], Galaxy: [.25, /star|galaxy|moon|universe|planet|cosmic/],
   Tunnel: [.8, /machine|wall|train|tunnel|road|brain/], Waves: [.6, /wave|sea|ocean|sound|radio|echo/], Spectrum: [.9, /money|beat|disco|time/],
-  Plate: [.45, /sand|desert|stone|dust/], Hills: [.65, /sun|hill|hope|mountain|high|meadow/], Prism: [.5, /dark side|prism|rainbow|light|shine/],
-  Aurora: [.1, /night|water|lake|north|wish|winter|green/],
+  Plate: [.45, /sand|desert|stone|dust/], Hills: [.65, /sun|hill|hope|mountain|high|meadow/, .1], Prism: [.5, /dark side|prism|rainbow|light|shine/],
+  Aurora: [.1, /lake|north|wish|winter|green/],
+  Rain: [.22, /rain|water|tear|cry|blue|sad|alone|comfort/, 1], Skyline: [.55, /city|town|street|night|light|home|us and them/, .6], Fire: [.92, /fire|burn|hot|flame|hell|devil|rage/, .8],
 };
 const recent = [];
 let title = '';
@@ -1153,8 +1263,8 @@ function nextScene() {
   recent.unshift(now.name); recent.length = Math.min(recent.length, 9);
   let best = -9;
   for (const n of names) {
-    const [energy, words] = CHARACTER[n] || [.5, /^$/], ago = recent.indexOf(n);
-    const score = -1.3 * Math.abs(energy - mood.energy) + (settings.taste[n] === -1 ? -5 : 0.12 * taste(n)) + (words.test(title) ? 0.3 : 0)
+    const [energy, words, sad = mood.minor] = CHARACTER[n] || [.5, /^$/], ago = recent.indexOf(n);
+    const score = -1.3 * Math.abs(energy - mood.energy) - 0.35 * Math.abs(sad - mood.minor) + (settings.taste[n] === -1 ? -5 : 0.12 * taste(n)) + (words.test(title) ? 0.3 : 0)
       - (ago < 0 ? 0 : 1.6 * Math.exp(-ago / 4)) - (SCENES[sceneNumber(n)].group === now.group ? 0.25 : 0) + 0.2 * Math.random();
     if (score > best) { best = score; stage.want = sceneNumber(n); }
   }
@@ -1440,12 +1550,20 @@ function demoBar(n, rate, spb, length) {
 /* ---------- controls ---------- */
 let hideTimer, moved = 0, spot = '';
 function wake(e) {
+  // While the controls are hidden only a click or a key opens them, so a bump of the mouse does nothing.
+  const hidden = document.body.classList.contains('idle');
+  if (hidden && e && !['pointerdown', 'keydown'].includes(e.type)) return;
+  if (e?.type === 'keydown' && !/^(.|Enter|Tab|Arrow.*)$/.test(e.key)) return;
+  // A click on the picture closes them.
+  if (!hidden && source && e?.type === 'pointerdown' && e.target === canvas && !statusEl.classList.contains('bad')) {
+    clearTimeout(hideTimer); document.activeElement?.blur?.(); document.body.classList.add('idle'); return;
+  }
   // Browsers also report a "move" when the page changes under a resting mouse; that must not count.
   if (e?.type === 'pointermove') { const at = `${e.screenX},${e.screenY}`; if (at === spot) return; spot = at; }
   moved = performance.now();
   document.body.classList.remove('idle');
   clearTimeout(hideTimer);
-  hideTimer = setTimeout(rest, 3000);
+  hideTimer = setTimeout(rest, 2500);
 }
 function rest() {
   const bar = $('bar');

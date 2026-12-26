@@ -26,8 +26,9 @@ The Tone slider runs from soft and pale (left) to full color (right). On the NUC
 | Round | Scenes |
 | --- | --- |
 | Mirrors | Glass, Ink, Lace, Crystal |
-| Stars | Warp (star flight), Nebula (gas clouds), Galaxy (turning spiral), Aurora (northern lights over a lake) |
-| Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Hills (the last seconds as a landscape), Prism (white light split into the pitches) |
+| Stars | Warp (star flight), Nebula (gas clouds), Galaxy (turning spiral) |
+| Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Prism (white light split into the pitches) |
+| Places | Hills (the last seconds as a landscape), Aurora (northern lights over a lake), Rain (every note a drop on dark water), Skyline (every note a house with lit windows), Fire |
 
 **Cycle** picks from Everything or one round. It changes when a new song or a new part of the song starts, or after 30 to 50 seconds.
 
@@ -65,6 +66,8 @@ A change to `live.html` or `nuc.sh` itself needs `nuc.sh listen` once. That rest
 On the NUC: `nuc.sh youtube LINK sound=45` plays a video, playlist or live stream in a window under the picture and moves with it. `sound=` sets the NUC's own volume. `nuc.sh off` stops both. It has its own Firefox profile, not signed in, so there can be ads.
 
 On a computer: play YouTube in another tab, choose **Tab or computer sound**, pick that tab and tick the box to share its sound.
+
+A click or a key opens the controls; moving the mouse does not. A click on the picture closes them.
 
 ## What the sound does
 
