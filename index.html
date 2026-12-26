@@ -1093,6 +1093,111 @@ vec3 look(vec2 p, float r, float a, float px) {
   return dusk(m, px) * (.55 - .25 * deep) * vec3(.8, .85, 1.) + vec3(.004, .008, .02);
 }`;
 
+// Peacock: the eyes of a peacock's tail, in the mirrors. Every feather is a note.
+const PEACOCK = STARS + `
+vec3 look(vec2 q, vec2 s, float r, float a, float w, float px) {
+  vec2 g = s * 2.5 + vec2(0., uMorph * .05);
+  vec3 col = vec3(.008, .026, .024);
+  for (float j = 1.; j >= 0.; j--) {                               // the feather above hangs down into this row
+    float row = floor(g.y) + j;
+    float gx = g.x + .5 * mod(row, 2.);
+    vec2 id = vec2(floor(gx), row), d = vec2(fract(gx) - .5, g.y - row - .1);
+    float h = hash2(id + 3.).x, level = texture(uSpec, vec2(h, .5)).r;
+    d.x += .05 * sin(d.y * 3. + uMorph * .6 + h * 9.) * min(1., -min(d.y, 0.));   // the barbs sway
+    float len = length(vec2(d.x * 1.75, d.y < 0. ? d.y * .8 : d.y * 1.9));
+    float cover = smoothstep(1., .93, len);
+    float e = length(vec2(d.x, d.y * .85)), ang = atan(d.x, -d.y);
+    float barbs = .5 + .5 * sin(ang * 46. + 1.5 * sin(len * 9.));
+    vec3 c = mix(vec3(.04, .26, .13), pal(h) * .35, .3) * (.35 + .65 * barbs) * (1.15 - .6 * len);   // green barbs
+    c = mix(c, vec3(.60, .38, .09), smoothstep(.36, .32, e));                                         // bronze
+    c = mix(c, mix(vec3(.04, .58, .62), pal(h + .3), .25), smoothstep(.26, .23, e));                 // turquoise
+    c = mix(c, vec3(.03, .05, .34), smoothstep(.15, .13, length(vec2(d.x, d.y * .85 + .035))));      // the dark heart
+    c *= .8 + .35 * sin(len * 30. - uMorph * 2. + h * 6.);                                           // it shimmers
+    c *= .22 + .35 * level + 1.1 * level * level + .35 * uBass * smoothstep(.36, 0., e);
+    col = mix(col * (1. - .6 * smoothstep(1.25, 1., len)), c, cover);                                // a shadow under each feather
+  }
+  // Highs: glints.
+  return col + starSheet(s * 9. + uDrift * .1, vec2(1., 0.), 41., .1, px * 9., .4) * (.05 + 1.5 * uHigh);
+}`;
+
+// Fireworks: rockets over a dark sky. Every burst has its note and is as bright as that note sounds.
+const FIREWORKS = STARS + `
+vec3 look(vec2 p, float r, float a, float px) {
+  vec3 col = mix(vec3(.030, .020, .050), vec3(.008, .010, .030), smoothstep(-.9, .5, p.y));
+  col += starSheet(p * 5. + 2., vec2(1., 0.), 9., .1, px * 5., .4) * .2;
+  for (float i = 0.; i < 9.; i++) {
+    float t = uTime / (2.8 + 1.9 * hash2(vec2(i, 3.)).x) + hash2(vec2(i, 7.)).y * 9.;
+    float n = floor(t), f = fract(t);
+    vec2 h = hash2(vec2(i * 13. + n, n * .37 + i));
+    vec2 c = vec2((h.x * 2. - 1.) * 1.5, .10 + .62 * h.y);
+    float level = texture(uSpec, vec2(h.x, .5)).r;
+    if (f < .18) {                                                  // the rocket climbs
+      vec2 d = p - vec2(c.x + .03 * sin(f * 60. + i), mix(-1.1, c.y, sqrt(f / .18)));
+      col += vec3(1., .8, .5) * (exp(-dot(d, d) * 1400.) + .25 * exp(-d.x * d.x * 3000.) * smoothstep(-.16, 0., d.y) * step(d.y, 0.));
+      continue;
+    }
+    float g = (f - .18) / .82, fade = (1. - g) * (1. - g);
+    float R = (.26 + .24 * h.y + .14 * level + .05 * uBass) * (1. - exp(-g * 4.5));
+    vec2 d = p - c; d.y += .16 * g * g;                             // the sparks fall
+    float rr = length(d), ang = atan(d.y, d.x), K = 18. + floor(h.x * 14.);
+    for (float k = 0.; k < 2.; k++) {                               // an outer and an inner ring of sparks
+      float Rk = R * (1. - .42 * k), off = k * PI / K;
+      float ca = (floor((ang - off) / TAU * K) + .5) / K * TAU + off;
+      vec2 e = d - Rk * vec2(cos(ca), sin(ca));
+      float spark = exp(-dot(e, e) * (2600. - 1500. * g));
+      float across = sin(ang - ca) * rr;
+      float trail = exp(-across * across * 9000.) * smoothstep(.45 * Rk, Rk, rr) * step(rr, Rk);
+      float twinkle = .6 + .4 * sin(uTime * 23. + ca * 7. + i);
+      col += mix(pal(h.x + .3 * k), vec3(1.), .25) * (spark * (1.4 + 2.6 * level) * twinkle + trail * .30) * fade;
+    }
+    col += pal(h.x) * exp(-rr * rr * 6.) * .10 * (1. - g) * (1. + 2. * uBass);   // its light in the sky
+  }
+  return col;
+}`;
+
+// Koi: a pond seen from above. The fish are notes; bass makes them swim, highs glitter on the water.
+const KOI = STARS + `
+vec3 look(vec2 p, float r, float a, float px) {
+  float t = uTime * .12 + uTravel * .8;
+  // Water: dark, with moving light on the bottom.
+  vec2 u = p + .02 * vec2(noise(p * 4. + t), noise(p * 4. - t + 7.));
+  float net = pow(1. - abs(2. * fbm(u * 2.6 + vec2(t * .3, -t * .2)) - 1.), 5.);
+  vec3 col = mix(vec3(.010, .060, .070), pal(.6) * .08, .3) * (1. - .3 * r) + vec3(.10, .30, .28) * net * (.10 + .25 * uMid);
+  for (float i = 0.; i < 7.; i++) {
+    vec2 h = hash2(vec2(i, 5.));
+    float ph = t * (.5 + .5 * h.x) + i * 2.1;
+    vec2 c = vec2(1.45 * sin(ph), .78 * sin(ph * 1.31 + i)), v = vec2(1.45 * cos(ph), 1.02 * cos(ph * 1.31 + i));
+    vec2 q = rot(-atan(v.y, v.x)) * (p - c) / (.75 + .5 * h.y);
+    if (abs(q.x) > .45 || abs(q.y) > .2) continue;
+    float level = texture(uSpec, vec2(h.x, .5)).r;
+    q.y += .035 * sin(q.x * 10. + uTime * 3. + uTravel * 20. + i) * smoothstep(.12, -.3, q.x);   // it swims
+    float x = q.x / .22;
+    float wide = x > -1. ? .060 * sqrt(max(0., 1. - x * x)) * (.5 + .5 * smoothstep(-1., .3, x)) : 0.;
+    float body = smoothstep(px * 2., -px * 2., abs(q.y) - wide) * step(-1., x) * step(x, 1.);
+    float tail = smoothstep(px * 2., -px * 2., abs(q.y) - .30 * (-q.x - .19)) * step(q.x, -.19) * step(-.36, q.x);
+    float fins = smoothstep(.012, 0., abs(abs(q.y) - .045 - .5 * (.06 - q.x)) ) * step(.0, q.x) * step(q.x, .09);
+    float blot = smoothstep(.45, .55, noise(q * vec2(16., 30.) + i * 9.));
+    vec3 skin = mix(vec3(.95, .93, .88), mix(vec3(1., .36, .05), pal(h.x), .3), i < 5. ? blot : 1. - .8 * blot);
+    skin *= (.55 + .45 * smoothstep(wide, 0., abs(q.y))) * (.45 + .5 * level + 1.4 * level * level);
+    col = mix(col, skin, body);
+    col = mix(col, skin * .7 * (.7 + .3 * sin(q.y * 220.)), max(tail, fins * .6) * (1. - body));
+    col += skin * .05 * exp(-dot(q, q) * 30.);
+  }
+  // Lily pads float over the fish.
+  vec2 g = p * 1.7 + vec2(.03 * sin(t), 0.), id = floor(g), k = hash2(id + 11.);
+  if (k.x < .42) {
+    vec2 d = fract(g) - .5 - (k - .5) * .5;
+    float rad = .13 + .09 * k.y, len = length(d), an = atan(d.y, d.x) + k.x * 40.;
+    float pad = smoothstep(px * 4., -px * 4., len - rad) * smoothstep(.10, .16, abs(an - TAU * floor(an / TAU + .5)));
+    vec3 leaf = vec3(.05, .26, .09) * (.7 + .3 * sin(an * 14.)) * (.8 + .5 * len / rad);
+    col = mix(col * (1. - .5 * smoothstep(rad * 1.5, rad, len)), leaf, pad);
+    if (k.y > .6) col = mix(col, mix(vec3(1., .75, .85), pal(k.x), .3) * (.6 + .9 * texture(uSpec, vec2(k.x, .5)).r),
+      smoothstep(.045, .035, length(d + .03) * (1. + .25 * sin(atan(d.y + .03, d.x + .03) * 7.))));
+  }
+  // Highs: light on the surface.
+  return col + starSheet(p * 6. + uDrift * .2, vec2(1., 0.), 77., .1, px * 6., .35) * vec3(.8, 1., .95) * (.05 + 2. * uHigh);
+}`;
+
 // Shared by every scene, so that a scene change meets on one edge.
 const START = `
 void main() {
@@ -1164,11 +1269,14 @@ const SCENES = [
   { name: 'Rose', group: 'Mirrors', code: ROSE + MIRRORS },
   { name: 'Jellies', group: 'Places', code: JELLIES + PLACE },
   { name: 'Lanterns', group: 'Places', code: LANTERNS + PLACE },
+  { name: 'Peacock', group: 'Mirrors', code: PEACOCK + MIRRORS },
+  { name: 'Fireworks', group: 'Places', code: FIREWORKS + PLACE },
+  { name: 'Koi', group: 'Places', code: KOI + PLACE },
 ];
 const GROUPS = ['Mirrors', 'Stars', 'Classics', 'Places'];
 // The full round never shows two scenes of one group in a row.
 const ROUND = ['Glass', 'Warp', 'Prism', 'Lace', 'Galaxy', 'Tunnel', 'Ink', 'Aurora', 'Waves', 'Crystal', 'Nebula', 'Spectrum',
-  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns'];
+  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi'];
 
 // Pass 2: soft light trails that float outward. This also smooths sudden changes.
 const TRAIL = `#version 300 es
@@ -1544,6 +1652,8 @@ const CHARACTER = {
   Smoke: [.32, /jazz|blues?|sax|smok|midnight|lounge|bossa|coltrane|miles davis|slow/, .7, .35],
   Neon: [.8, /electr|techno|house|dance|synth|remix|disco|club|robot|digital|machine/, .5, 1],
   Rose: [.5, /rose|church|cathedral|window|glass|hymn|choir|bell|ave maria/], Jellies: [.2, /sea|ocean|deep|water|dream|float|drift|blue|jelly/, .5],
+  Peacock: [.55, /peacock|feather|bird|india|raga|sitar|jewel|emerald|pride/], Fireworks: [.8, /firework|celebrat|party|new year|july|anthem|boom|victory|festival/, .7],
+  Koi: [.25, /koi|pond|fish|garden|zen|japan|water|lotus|lily|still|calm/, .3],
   Lanterns: [.3, /lantern|night|wish|light|sky|hope|float|paper|moon|lake/, .35, .2],
   Strings: [.28, /symphon|concerto|sonata|quartet|orchestra|piano|violin|cello|guitar|acoustic|classical|bach|mozart|beethoven|chopin|vivaldi|nocturne/, .45, 0],
 };
