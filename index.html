@@ -1214,22 +1214,23 @@ vec3 look(vec2 p, float r, float a, float px) {
   col = mix(col, pal(1. - tri).gbr * .6, .35 * smoothstep(.35, .65, fbm(u * 3. - t)));   // a second dye bleeds in
   col *= .35 + .65 * smoothstep(.0, .10, tri) * smoothstep(1., .90, tri);                 // dark seams where two colors meet
   // Bubbles of oil: each bends the picture under it like a lens.
-  for (float i = 0.; i < 9.; i++) {
+  for (float i = 0.; i < 8.; i++) {
     vec2 h = hash2(vec2(i, 3.));
     float ph = t * (.6 + .8 * h.x) + i * 2.4, level = texture(uSpec, vec2(.03 + .8 * h.x, .5)).r;
     vec2 c = vec2(1.55 * sin(ph + 1.7 * h.y), .85 * sin(ph * 1.27 + i));
-    float rad = (.10 + .16 * h.y) * (1. + .25 * uBass + .5 * level);
+    float rad = (.08 + .13 * h.y) * (1. + .25 * uBass + .5 * level);
     vec2 e = (p - c) / rad;
     e *= 1. + .10 * sin(atan(e.y, e.x) * 3. + uTime * .7 + i) * (.4 + uMid);              // it wobbles
     float d = length(e);
     if (d > 1.15) continue;
     float n = sqrt(max(0., 1. - d * d));
     float in_ = abs(fract(dye(u - (p - c) * .9 * n + i, t) + h.x) * 2. - 1.);
-    vec3 oil = mix(pal(in_), pal(h.x).brg, .35) * (.35 + .5 * n + (.5 + 1.2 * n) * level);
+    vec3 oil = mix(pal(in_), pal(h.x).brg, .45) * (.30 + .45 * n + (.25 + .55 * n) * level);
+    oil = mix(vec3(dot(oil, vec3(.33))), oil, 1.5);                                       // oil is deep in color, never chalky
     col = mix(col, oil, smoothstep(1., .93, d));
     float rim = exp(-(d - .96) * (d - .96) * 260.);
     col = col * (1. - .55 * rim) + pal(h.y) * rim * (.10 + .5 * level + 1.2 * uHigh);
-    col += vec3(1., .95, .85) * exp(-dot(e + vec2(.38, -.42), e + vec2(.38, -.42)) * 26.) * (.12 + .5 * level);   // the lamp, mirrored in it
+    col += vec3(1., .95, .85) * exp(-dot(e + vec2(.38, -.42), e + vec2(.38, -.42)) * 40.) * (.10 + .3 * level) * step(d, 1.);   // the lamp, mirrored in it
   }
   // The projector: brightest in the middle, a round edge of light.
   return col * (1.05 - .20 * r * r) * (1. + .25 * uBass);
@@ -1239,12 +1240,14 @@ vec3 look(vec2 p, float r, float a, float px) {
 // and its crest lights up when that pitch sounds; bass blows sand off the tops.
 const DUNES = STARS + `
 vec3 look(vec2 p, float r, float a, float px) {
-  float t = uTime * .02 + uTravel * .3;
+  float t = uTime * .035 + uTravel * .55;
   vec2 moon = vec2(-.62, .44);
   float up = clamp((p.y + .2) / 1.2, 0., 1.), md = length(p - moon);
   vec3 warm = mix(vec3(1., .45, .22), pal(.3), .35), cool = mix(vec3(.10, .08, .30), pal(.9), .35);
-  vec3 col = mix(warm * .70, cool * .42, pow(up, .6));
-  col += starSheet(p * 7. + uDrift * .1, vec2(1., 0.), 31., 0., px * 7., .5) * smoothstep(.15, .8, p.y) * (.3 + 2.5 * uHigh);
+  vec3 haze = mix(warm, vec3(1., .72, .50), .35) * .78;
+  vec3 col = mix(haze, cool * .30, pow(up, .75));
+  col += starSheet(p * 7. + uDrift * .1, vec2(1., 0.), 31., 0., px * 7., .6) * smoothstep(.05, .6, p.y) * (.6 + 3.5 * uHigh);
+  col += warm * .22 * exp(-abs(p.y - .04) * 12.);                              // dust in the air at the horizon
   col = mix(col, vec3(1., .93, .80) * (1.12 - .35 * fbm((p - moon) * 8.)), smoothstep(.215, .207, md));
   col += warm * .32 * exp(-md * 2.2) * (1. + .6 * uBass);
   for (float i = 0.; i < 6.; i++) {
@@ -1255,13 +1258,14 @@ vec3 look(vec2 p, float r, float a, float px) {
     float deep = crest - p.y;
     if (deep < -.08) continue;
     float lit = smoothstep(-.012, .012, -slope + .1 * sin(deep * 14.));
-    vec3 sand = mix(mix(cool * .30, warm * .30, k), mix(warm, vec3(1., .80, .55), .4) * (.30 + .40 * k), lit);
-    sand *= (1. - .55 * smoothstep(0., .45, deep)) * (.93 + .07 * sin(deep * mix(260., 110., k) + x * 9.));   // ripples the wind left
-    sand += mix(warm, vec3(1., .9, .7), .5) * exp(-deep * 45.) * (.08 + .9 * level);                               // the crest catches the note
+    vec3 sand = mix(mix(cool * .34, vec3(.20, .07, .16), k), mix(warm, vec3(1., .74, .46), .4) * (.42 + .40 * k), lit);
+    sand *= (1. - .62 * smoothstep(0., .40, deep)) * (.92 + .08 * sin(deep * mix(260., 110., k) + x * 9.));   // ripples the wind left
+    sand = mix(sand, haze, .62 * (1. - k) * (1. - k));                                                          // far dunes fade into the dusty air
+    sand += mix(warm, vec3(1., .9, .7), .5) * exp(-deep * 38.) * (.14 + 1.7 * level);                              // the crest catches the note
     col = mix(col, sand, smoothstep(-px, px, deep));
     col += warm * exp(-abs(deep + .015) * 60.) * fbm(vec2(x * 5. - uTime * .8, p.y * 30.)) * uBass * .5 * step(deep, 0.);   // blown sand
   }
-  return col * (1.05 - .18 * r * r);
+  return col * (1.08 - .20 * r * r);
 }`;
 
 // Meadow, for folk and country: wheat in the evening wind. Bass is the wind, and every ear of wheat is a note.
@@ -1992,7 +1996,7 @@ let speedMark = { frames: 0, at: 0, late: 0, worst: 0 };   // late: pictures tha
 const note = path => { if (parent !== window && !held) fetch('/report/' + path).catch(() => {}); };
 function noteSpeed() {
   const t = performance.now(), fps = (frames - speedMark.frames) / (t - speedMark.at) * 1000;
-  if (speedMark.at && t - speedMark.at > 5000) note(`speed/${SCENES[stage.now].name}/${fps.toFixed(1)}/${Math.round(scale * 100)}/energy-${mood.energy.toFixed(2)}/minor-${mood.minor.toFixed(2)}/light-${mood.light.toFixed(2)}/loud-${mood.loud.toFixed(2)}-of-${mood.top.toFixed(2)}/late-${speedMark.late}-worst-${speedMark.worst.toFixed(0)}ms-in-${((t - speedMark.at) / 1000).toFixed(0)}s`);
+  if (speedMark.at && t - speedMark.at > 5000) note(`speed/${SCENES[stage.now].name}/${fps.toFixed(1)}/${Math.round(scale * 100)}/energy-${mood.energy.toFixed(2)}/minor-${mood.minor.toFixed(2)}/light-${mood.light.toFixed(2)}/loud-${mood.loud.toFixed(2)}-of-${mood.top.toFixed(2)}/tone-${settings.tone.toFixed(2)}/late-${speedMark.late}-worst-${speedMark.worst.toFixed(0)}ms-in-${((t - speedMark.at) / 1000).toFixed(0)}s`);
   speedMark = { frames, at: t, late: 0, worst: 0 };
 }
 function direct(dt) {

@@ -154,7 +154,7 @@
     return { hopTime: 0, sum: new Float32Array(SHAPE + 1), count: 0, past: [], top: 0.1,
       usual: 0.06, differ: 0, quick: 0, limit: 0.2,   // how much this music usually changes, how much it changes now, and what counts as a new part
       part: 1, made: 1, partTime: 0, print: new Float32Array(SHAPE + 1), prints: 0, parts: [],
-      wait: 0, big: false, quiet: false, gaps: [], sinceBeat: 9, phrase: 0, long: 10, build: 0, event: 0, back: false, from: 1 };
+      wait: 0, big: false, sure: false, quiet: false, gaps: [], sinceBeat: 9, phrase: 0, long: 10, build: 0, event: 0, back: false, from: 1 };
   }
   function meanShape(past, from, to) {
     const out = new Float32Array(SHAPE + 1);
@@ -215,17 +215,19 @@
         form.usual += (Math.min(form.differ, form.limit) - form.usual) * (form.differ < form.limit ? 0.02 : 0.003);
         form.limit = clamp(2.5 * form.usual, 0.15, 0.45);
         small = form.quick > form.limit;
-        // Parts are at least fourteen seconds long. Only a very big change, like a drop after a build, may come sooner.
+        // Parts are at least sixteen seconds long. Only a very big change, like a drop after a build, may come sooner.
         const big = form.quick > 3 * form.limit;
-        if (!form.wait && (form.partTime > 14 || big && form.partTime > 6) && (form.differ > form.limit || form.quick > 1.5 * form.limit)) { form.wait = 4; form.big = big; }
+        if (!form.wait && (form.partTime > 16 || big && form.partTime > 6) && (form.differ > form.limit || form.quick > 1.5 * form.limit)) { form.wait = 4; form.big = big; }
       }
       // Sound after a silence is a new song or a new part.
-      if (form.quiet && n >= 2) { form.quiet = false; if (form.partTime > 8) { form.wait = 3; form.big = true; } }
+      if (form.quiet && n >= 2) { form.quiet = false; if (form.partTime > 8) { form.wait = 3; form.big = form.sure = true; } }
       // A change is told three quarters of a second after it is noticed: by then the newest half second
       // is all new sound, which is what tells a part that returns from one never heard.
+      // A second look: a shout or one loud hit is over by then, and no part begins.
       if (form.wait && --form.wait === 0 && n >= 2) {
-        const fresh = meanShape(past, n - 2, n);
-        if (fresh[SHAPE] > 0.06) newPart(form, fresh);
+        const fresh = meanShape(past, n - 2, n), still = form.sure || form.differ > form.limit || form.quick > 1.5 * form.limit;
+        if (fresh[SHAPE] > 0.06 && still) newPart(form, fresh);
+        form.sure = false;
       }
     }
     if (!form.event && (form.phrase >= form.long && (now.beat || form.phrase >= form.long + 0.7) || small && form.phrase > 0.55 * form.long)) {
