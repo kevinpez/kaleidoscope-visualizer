@@ -5,3 +5,4 @@ current.new
 releases/
 local.env
 node_modules/
+paused.txt

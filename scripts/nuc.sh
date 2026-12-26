@@ -8,6 +8,9 @@
 #   nuc.sh status
 #   nuc.sh front      put the picture back in front of the other windows
 #   nuc.sh playing    what every player on this computer is playing
+#   nuc.sh pause | resume | next   the player that is sounding
+#   nuc.sh volume [0-100]
+#   nuc.sh play LINK   open a link in this computer's everyday Firefox, where its owner is signed in
 # After on, loud or listen you can add a scene (glass, warp, hills...), a round (everything, mirrors, stars, classics, places) tone=0 to tone=100 (soft to full color),
 # sound=0 to sound=100 (the NUC's own volume) and "info".
 # It has its own Firefox profile and touches no other window or service.
@@ -77,6 +80,34 @@ case "${1:-}" in
       song=$(busctl --user get-property "$bus" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Metadata 2>/dev/null | grep -oE 'xesam:title" s "[^"]*"' | cut -d'"' -f3)
       echo "${state:-?}: ${song:-no name}"
     done; exit 0;;
+  pause|resume|next)   # the player that is sounding; resume wakes the one that pause stopped
+    player=org.mpris.MediaPlayer2.Player at=/org/mpris/MediaPlayer2 want=Playing found=''
+    [ "$1" = resume ] && want=Paused
+    for bus in $( { cat "$HERE/paused.txt" 2>/dev/null; busctl --user list --no-legend | grep -o '^org\.mpris[^ ]*'; } || true); do
+      [[ $(busctl --user get-property "$bus" $at $player PlaybackStatus 2>/dev/null) == *$want* ]] && { found=$bus; break; }
+    done
+    [ -n "$found" ] || { echo "nothing is ${want,,}" >&2; exit 1; }
+    case "$1" in
+      pause) busctl --user call "$found" $at $player Pause && echo "$found" > "$HERE/paused.txt";;
+      resume) busctl --user call "$found" $at $player Play && rm -f "$HERE/paused.txt";;
+      next) busctl --user call "$found" $at $player Next;;
+    esac
+    sleep 2; "$ME" playing; exit 0;;
+  volume)   # volume, or volume 0 to 100
+    if [ -n "${2:-}" ]; then
+      [[ $2 =~ ^[0-9]+$ ]] && [ "$2" -le 100 ] || { echo "volume 0 to 100" >&2; exit 2; }
+      pactl set-sink-volume @DEFAULT_SINK@ "$2%"
+    fi
+    pactl get-sink-volume @DEFAULT_SINK@ | grep -o '[0-9]*%' | head -1; exit 0;;
+  play)   # open a link in the everyday Firefox of this computer (the one that is signed in), not in a window of its own
+    [[ ${2:-} =~ ^https://[A-Za-z0-9._~:/?#@!\&=+%,-]+$ ]] || { echo "give a link that starts with https://" >&2; exit 2; }
+    before=$("$ME" playing | grep '^Playing' || true)
+    systemd-run --user --collect --quiet flatpak run "$APP" --new-tab "$2"
+    for _ in $(seq 15); do
+      sleep 2; now=$("$ME" playing | grep '^Playing' || true)
+      [ -n "$now" ] && [ "$now" != "$before" ] && { echo "$now"; exit 0; }
+    done
+    echo "opened, but it did not start by itself: Firefox wants one click on the page, or leave to play sound for that site" >&2; exit 1;;
   status) running && echo showing || echo "not showing"; exit 0;;
   on) query='play=demo&volume=0';;
   loud) query='play=demo&volume=0.6';;
