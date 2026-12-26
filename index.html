@@ -961,6 +961,138 @@ vec3 look(vec2 p, float r, float a, float px) {
   return col;
 }`;
 
+// Rose: the rose window of a cathedral. Low notes light the middle, high notes the outer panes.
+const ROSE = STARS + `
+vec3 look(vec2 q, vec2 s, float r, float a, float w, float px) {
+  float z = r / (1.12 * mix(1., uZoom, .6));
+  vec2 c = z * vec2(cos(a), sin(a));               // the place in one fold of the window; a runs from 0 to w
+  float lead = .009 + px, dim = 1.;
+  float e = -1., pitch = 0.;                       // e: how far inside a pane; below zero is stone
+  // The middle, and petals of three panes each between the spokes.
+  float spoke = z * sin(min(w - a, PI * .5)), R = .40 + .065 * cos(PI * a / w);
+  if (z <= .105) { e = .105 - z; pitch = .02; }
+  else if (z < R) {
+    float band = z < .20 ? 0. : z < .30 ? 1. : 2.;
+    float lo = band < .5 ? .105 : band < 1.5 ? .20 : .30, hi = band < 1.5 ? .20 + .10 * band : R;
+    e = min(min(z - lo, hi - z), spoke); pitch = .10 + .13 * band;
+  }
+  // Two rings of round panes, one on the petals' tips and one between them.
+  float k = .58 * sin(min(w, PI * .5)), r0 = min(.105, k * .42), r1 = min(.080, k * .30);
+  float d0 = r0 - length(c - vec2(.605, 0.)), d1 = r1 - length(c - .55 * vec2(cos(w), sin(w)));
+  // Deep glass fills the field between the petals and the arcade; the round panes are set into it.
+  if (z > R + .035 && z < .715 && d0 < -.022 && d1 < -.022) { e = min(min(z - R - .035, .715 - z), min(-d0, -d1) - .022); pitch = .44; dim = .7; }
+  if (d0 > 0.) { e = d0 > r0 * .52 ? d0 - r0 * .52 : min(d0, r0 * .52 - d0); pitch = d0 > r0 * .52 ? .52 : .60; }
+  if (d1 > 0.) { e = d1; pitch = .68; }
+  // The outer arcade: two tall panes to a fold.
+  if (z > .745 && z < .935) {
+    float t = fract(a / w * 2.), cell = floor(a / w * 2.);
+    e = min(min(z - .745, .935 - z), min(t, 1. - t) * w * .5 * z); pitch = .80 + .13 * cell;
+  }
+  // Around the window: small diamond panes, dimmer.
+  if (z >= .975) {
+    vec2 g = rot(PI * .25) * c * 6.5, f = abs(fract(g) - .5);
+    e = min((.5 - max(f.x, f.y)) / 6.5, z - .975) + lead * .45; pitch = hash2(floor(g) + 7.).x; dim = .30;
+  }
+  e -= lead;
+  float level = texture(uSpec, vec2(clamp(pitch, .02, .98), .5)).r;
+  float inside = smoothstep(0., .004 + px, e);
+  // Old glass is uneven: thick and thin places, and a darker painted border by the lead.
+  float glass = .62 + .7 * noise(c * 19. + pitch * 37. + uMorph * .04) * noise(c * 53. - pitch * 11.);
+  vec3 tint = pal(pitch);
+  vec3 col = tint * (.085 + 1.45 * level * level + .32 * level) * glass * dim * (.5 + .5 * smoothstep(0., .028, e));
+  col += mix(tint, vec3(1.), .55) * smoothstep(.010, 0., abs(e - .013)) * (.04 + .5 * level) * dim;
+  // Bass: the sun comes out behind the window.
+  col *= 1. + .9 * uBass * exp(-z * z * 2.2);
+  vec3 stone = vec3(.012, .010, .009) * (.6 + .6 * noise(c * 34.)) + tint * .008 * level;
+  col = mix(stone, col, inside);
+  // Highs: glints in the glass.
+  return col + starSheet(c * 10. + uDrift * .08, vec2(1., 0.), 31., .1, px * 10., .4) * (.06 + 1.6 * uHigh) * inside * dim;
+}`;
+
+// Jellies: jellyfish rise through dark water. Each one glows with its own note; bass makes them swim.
+const JELLIES = STARS + `
+// One jellyfish, bell up, about one unit wide. h: its two random numbers.
+vec3 jelly(vec2 q, vec2 h, float level, float px) {
+  float pulse = .5 + .5 * sin(uTravel * 7. + uTime * .9 + h.y * TAU);
+  float wide = .44 - .07 * pulse - .04 * uBass, tall = .36 + .07 * pulse;
+  vec3 c = mix(pal(h.x), vec3(.75, .9, 1.), .25);
+  float x = q.x / wide, y = q.y / tall, yy = y > 0. ? y : y * 4.;
+  float d = 1. - x * x - yy * yy - (y < 0. ? .10 * cos(x * 15.) : 0.);
+  float bell = smoothstep(0., .10, d);
+  float skin = pow(clamp(1. - d, 0., 1.), 3.);                     // the bell is brightest at its edge
+  float ribs = pow(.5 + .5 * cos(atan(x, y + .25) * 16.), 6.) * smoothstep(1., .2, d);
+  vec2 m = vec2(x, y - .32);
+  float heart = exp(-dot(m, m) * 9.), glow = .22 + 1.7 * level * level + .4 * level;
+  vec3 col = c * bell * (.10 + .55 * skin + .22 * ribs) * glow + mix(c, vec3(1.), .5) * bell * heart * (.15 + .9 * level);
+  // Arms and tentacles sway below it.
+  float under = smoothstep(.02, -.06, q.y);
+  float arm = abs(q.x - .05 * sin(q.y * 11. + uMorph * 1.6 + h.x * 9.));
+  float frill = smoothstep(.07 * max(0., 1. + q.y / .75), 0., arm) * smoothstep(-.75, -.2, q.y);
+  col += c * under * frill * (.10 + .5 * level) * (.6 + .4 * sin(q.y * 40. + uMorph * 3.));
+  for (float i = 0.; i < 5.; i++) {
+    float x0 = (i / 4. * 2. - 1.) * wide * .8;
+    float sway = x0 + (.05 + .05 * uMid) * sin(q.y * 7. + uMorph * 1.3 + i * 1.7 + h.y * 9.) * min(1., -q.y * 2.);
+    float len = 1.0 + .45 * hash2(h + i).x;
+    col += c * under * smoothstep(.010 + px, .003, abs(q.x - sway)) * smoothstep(-len, -len * .35, q.y) * (.10 + .45 * level);
+  }
+  return col + c * exp(-dot(q, q) * 3.) * .05 * glow;              // its light in the water around it
+}
+vec3 look(vec2 p, float r, float a, float px) {
+  // The sea: light from above, dark below.
+  float depth = .5 - .5 * p.y;
+  vec3 col = mix(pal(.75), vec3(.02, .10, .22), .7) * (.16 * exp(-depth * 2.2) + .012);
+  float shaft = fbm(vec2(p.x * 2.2 + p.y * .6 + uMorph * .05, uTime * .05));
+  col += vec3(.10, .30, .40) * .12 * shaft * shaft * exp(-depth * 1.6) * (1. + uBass);
+  float rise = uTime * .025 + uTravel * .25;
+  for (float i = 0.; i < 3.; i++) {                                 // far and small first
+    float size = 2.8 - .82 * i;
+    vec2 g = p * size + vec2(.25 * sin(uMorph * .15 + i * 2.) + i * 3.7, -rise * (.6 + .4 * i) * size * .5 + i * 1.3);
+    vec2 h = hash2(floor(g) + i * 19.);
+    if (h.y > .46 + .09 * i) continue;
+    vec2 off = vec2((h.x - .5) * .4, .2 + .08 * sin(h.y * 40.));
+    col += jelly((fract(g) - .5 - off) * 2.7, h, texture(uSpec, vec2(h.x, .5)).r, px * size * 2.7) * (.35 + .325 * i);
+  }
+  // Highs: plankton.
+  return col + starSheet(p * 5. + vec2(uDrift.x * .15, -rise * 3.), vec2(0., 1.), 23., .1, px * 5., .5) * vec3(.6, .9, 1.) * (.10 + 2. * uHigh);
+}`;
+
+// Lanterns: paper lanterns rise over a lake at dusk. Every lantern is a note and burns brighter when it sounds.
+const LANTERNS = STARS + `
+vec3 dusk(vec2 p, float px) {
+  vec3 col = mix(vec3(.12, .050, .085) + pal(.15) * .04, vec3(.008, .013, .045), smoothstep(-.5, .4, p.y));
+  col += starSheet(p * 6. + 3., vec2(1., 0.), 12., .1, px * 6., .5) * .25 * smoothstep(-.1, .6, p.y);
+  float shore = -.44 + .05 * noise(vec2(p.x * 2.5, 2.)) + .015 * noise(vec2(p.x * 11., 5.));
+  col = mix(col, vec3(.004, .006, .012), smoothstep(shore + .004, shore, p.y));
+  float rise = uTime * .02 + uTravel * .22;
+  for (float i = 0.; i < 4.; i++) {                                 // far and small first
+    float size = 4.6 - 1.05 * i;
+    vec2 g = p * size + vec2(i * 5.3 + .3 * sin(uMorph * .1 + i), -rise * size * (.35 + .22 * i));
+    vec2 id = floor(g), h = hash2(id + i * 27.), k = hash2(id + i * 61. + 9.);
+    if (k.x > .40 + .05 * i) continue;
+    vec2 q = (fract(g) - .5 - (h - .5) * .45) * 4.2;
+    q.x += .08 * sin(uMorph * .7 + h.x * 30. + q.y);                // they sway
+    float level = texture(uSpec, vec2(h.x, .5)).r;
+    float d = max(abs(q.x) / (.80 + .22 * q.y) - .5, abs(q.y) - .62);
+    float body = smoothstep(.03 + px * size * 4.2, -.03, d);
+    float flame = exp(-length((q - vec2(0., -.42)) * vec2(1.3, .8)) * 2.4);
+    float flick = .85 + .15 * sin(uTime * (7. + 5. * k.y) + h.y * 40.) * (.3 + uHigh);
+    vec3 paper = mix(pal(h.x), vec3(1., .52, .16), .55);
+    float lit = (.22 + .5 * level + 1.5 * level * level) * flick * (.45 + .2 * i);
+    col = mix(col, paper * lit * (.35 + 1.5 * flame) * (.85 + .15 * cos(q.x * 26.)), body);
+    col += paper * lit * .10 * exp(-dot(q, q) * 1.6);               // its light in the air
+  }
+  return col;
+}
+vec3 look(vec2 p, float r, float a, float px) {
+  float water = -.5;
+  if (p.y > water) return dusk(p, px);
+  // The lake shows it all again, broken by small waves; bass stirs the water.
+  float deep = water - p.y;
+  float ripple = noise(vec2(p.x * 5., deep * 60. / (1. + 3. * deep) + uTime * .8)) - .5;
+  vec2 m = vec2(p.x + ripple * (.03 + .10 * deep) * (1. + uBass), water + deep * 1.25);
+  return dusk(m, px) * (.55 - .25 * deep) * vec3(.8, .85, 1.) + vec3(.004, .008, .02);
+}`;
+
 // Shared by every scene, so that a scene change meets on one edge.
 const START = `
 void main() {
@@ -1029,11 +1161,14 @@ const SCENES = [
   { name: 'Smoke', group: 'Places', code: SMOKE + PLACE },
   { name: 'Neon', group: 'Places', code: NEON + PLACE },
   { name: 'Strings', group: 'Classics', code: STRINGS + PLACE },
+  { name: 'Rose', group: 'Mirrors', code: ROSE + MIRRORS },
+  { name: 'Jellies', group: 'Places', code: JELLIES + PLACE },
+  { name: 'Lanterns', group: 'Places', code: LANTERNS + PLACE },
 ];
 const GROUPS = ['Mirrors', 'Stars', 'Classics', 'Places'];
 // The full round never shows two scenes of one group in a row.
 const ROUND = ['Glass', 'Warp', 'Prism', 'Lace', 'Galaxy', 'Tunnel', 'Ink', 'Aurora', 'Waves', 'Crystal', 'Nebula', 'Spectrum',
-  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings'];
+  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns'];
 
 // Pass 2: soft light trails that float outward. This also smooths sudden changes.
 const TRAIL = `#version 300 es
@@ -1408,6 +1543,8 @@ const CHARACTER = {
   Lava: [.75, /earth|stone|rock|brick|wall|dig|volcano|deep|machine/, .75], Sun: [.8, /sun|heart|shine|day|summer|gold|eclipse/, .2],
   Smoke: [.32, /jazz|blues?|sax|smok|midnight|lounge|bossa|coltrane|miles davis|slow/, .7, .35],
   Neon: [.8, /electr|techno|house|dance|synth|remix|disco|club|robot|digital|machine/, .5, 1],
+  Rose: [.5, /rose|church|cathedral|window|glass|hymn|choir|bell|ave maria/], Jellies: [.2, /sea|ocean|deep|water|dream|float|drift|blue|jelly/, .5],
+  Lanterns: [.3, /lantern|night|wish|light|sky|hope|float|paper|moon|lake/, .35, .2],
   Strings: [.28, /symphon|concerto|sonata|quartet|orchestra|piano|violin|cello|guitar|acoustic|classical|bach|mozart|beethoven|chopin|vivaldi|nocturne/, .45, 0],
 };
 const recent = [];

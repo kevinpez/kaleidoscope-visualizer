@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 - 2026-12-26
+
+- Three new scenes: Rose (a cathedral's rose window, low notes in the middle and high notes in the outer panes), Jellies (jellyfish that glow with their notes and swim with the bass) and Lanterns (paper lanterns over a lake at dusk).
+
 ## 0.2.0 - 2026-12-26
 
 First version meant for other people.

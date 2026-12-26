@@ -1,7 +1,7 @@
 {
   "name": "kaleidoscope-visualizer",
-  "version": "0.2.0",
-  "description": "A sound visualizer for the browser: mirrored stained glass and 21 other scenes that move with music.",
+  "version": "0.3.0",
+  "description": "A sound visualizer for the browser: mirrored stained glass and 24 other scenes that move with music.",
   "private": true,
   "license": "MIT",
   "repository": "github:kevinpez/kaleidoscope-visualizer",

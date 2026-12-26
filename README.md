@@ -1,6 +1,6 @@
 # Kaleidoscope
 
-A sound visualizer for the browser: mirrored stained glass, and 21 other scenes, that move with music. It is one page with no build step, no libraries and no downloads; it works without a network.
+A sound visualizer for the browser: mirrored stained glass, and 24 other scenes, that move with music. It is one page with no build step, no libraries and no downloads; it works without a network.
 
 ![The Glass scene: mirrored stained glass in red, yellow and blue](docs/screenshot.jpg)
 
@@ -38,14 +38,14 @@ A click or a key opens the controls; a click on the picture closes them. They hi
 
 ## Scenes
 
-![All 22 scenes on one sheet](docs/scenes.jpg)
+![All 25 scenes on one sheet](docs/scenes.jpg)
 
 | Round | Scenes |
 | --- | --- |
-| Mirrors | Glass, Ink, Lace, Crystal |
+| Mirrors | Glass, Ink, Lace, Crystal, Rose (the rose window of a cathedral) |
 | Stars | Warp (star flight), Nebula (gas clouds), Galaxy (turning spiral), Sun (every note a flame from the rim) |
 | Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Prism (white light split into the pitches), Strings (bowed threads) |
-| Places | Hills (the last seconds as a landscape), Aurora (northern lights over a lake), Rain (every note a drop on dark water), Skyline (every note a house with lit windows), Fire, Lava, Smoke (a lamp in a dark room), Neon (gates of light over a wet floor) |
+| Places | Hills (the last seconds as a landscape), Aurora (northern lights over a lake), Rain (every note a drop on dark water), Skyline (every note a house with lit windows), Fire, Lava, Smoke (a lamp in a dark room), Neon (gates of light over a wet floor), Jellies (jellyfish rising through dark water), Lanterns (paper lanterns over a lake at dusk) |
 
 **Cycle** picks from Everything or one round. It changes when a new part of the song starts, or after 30 to 50 seconds. **Stay on** keeps one scene. **Like** keeps the scene on the screen longer each time; **Less** leaves it out of the round.
 
@@ -79,7 +79,7 @@ The page listens for the mood of the music: how intense it is, how bright, and w
 
 Tried, on Windows 11 with Chrome 159 and its built-in graphics, on 2026-12-26:
 
-- The demo sound, an audio file (a WAV), mirrors, color sets and all 22 scenes: by the automated browser check and by hand-written checks in a headless Chrome.
+- The demo sound, an audio file (a WAV), mirrors, color sets and all 25 scenes: by the automated browser check and by hand-written checks in a headless Chrome.
 - The microphone button: only with Chrome's built-in **fake** microphone, which plays a test beep.
 - The sound analysis (pitches, bass/mids/highs, beats, silence, mood): 17 tests on made-up sound, on Windows; the same tests run on Linux and Mac on every push.
 - The server behind `npm start`, on Windows, without letting it open the browser.
