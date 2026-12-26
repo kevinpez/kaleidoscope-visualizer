@@ -5,16 +5,18 @@
 #   scripts/ship.sh list     what was sent
 #   scripts/ship.sh speed    how fast each scene really ran there: pictures a second, size in %, and the mood
 #   scripts/ship.sh taste    which scenes got Like or Less on the screen
+#   scripts/ship.sh parts    when the screen heard a new part of a song, and whether it knew it from before
 # The screen's computer is named in KALEIDOSCOPE_HOST (an ssh name), here or in a file local.env next to the README.
 set -eu
 cd "$(dirname -- "$(realpath -- "$0")")/.."
-case "${1:-}" in ''|back|list|speed|taste) ;; *) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2;; esac
+case "${1:-}" in ''|back|list|speed|taste|parts) ;; *) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 2;; esac
 [ ! -f local.env ] || . ./local.env
 HOST=${KALEIDOSCOPE_HOST:?name the computer at the screen: KALEIDOSCOPE_HOST=its-ssh-name, here or in local.env}
 DIR=${KALEIDOSCOPE_DIR:-Projects/kaleidoscope-visualizer}
 case "${1:-}" in
   list) ssh "$HOST" "cd $DIR && tail -n 15 releases/log.txt; echo \"now: \$(cat current.txt)\""; exit;;
   speed) ssh "$HOST" "XDG_RUNTIME_DIR=/run/user/\$(id -u) journalctl --user -u kaleidoscope-page --since -6h -o cat --no-pager | grep -oE 'report/speed/[^ ]*' | tail -n 40 | cut -d/ -f3- | tr / ' ' | sort | uniq"; exit;;
+  parts) ssh "$HOST" "XDG_RUNTIME_DIR=/run/user/\$(id -u) journalctl --user -u kaleidoscope-page --since -${2:-2}h --no-pager -o short | grep -E 'report/part/' | sed -E 's/^.{7}(.{8}).*report.part.([^ ]*).*/\\1  \\2/' | tr / ' ' | tail -n 60"; exit;;
   taste) ssh "$HOST" "XDG_RUNTIME_DIR=/run/user/\$(id -u) journalctl --user -u kaleidoscope-page --since -30d --no-pager -o short | grep -E 'report/taste/' | sed -E 's/^(.{15}).*report.taste.([^ /]*).([^ ]*).*/\\1  \\2 \\3/' | tail -n 40"; exit;;
   back)
     v=$(ssh "$HOST" "cat $DIR/current.txt; tac $DIR/releases/log.txt" | awk 'NR == 1 { now = $1; next } found && $1 != now { print $1; exit } $1 == now { found = 1 }')

@@ -1558,6 +1558,7 @@ uniform vec2 uRes, uTex;
 uniform sampler2D uScene, uTrail;
 uniform float uEcho;
 uniform float uTone;            // 1 = full color, 0 = pale and gentle
+uniform float uBuild;           // 0 to 1 through a musical phrase
 vec3 blur(vec2 uv, float lod) {
   vec2 o = .5 * exp2(lod) / uTex;
   return .25 * (textureLod(uTrail, uv + o, lod).rgb + textureLod(uTrail, uv - o, lod).rgb
@@ -1566,13 +1567,13 @@ vec3 blur(vec2 uv, float lod) {
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   vec3 col = .72 * texture(uScene, uv).rgb + mix(.28, .62, uEcho) * texture(uTrail, uv).rgb;
-  col += .08 * blur(uv, 1.) + .09 * blur(uv, 3.) + .07 * blur(uv, 4.5);
+  col += (.75 + .7 * uBuild) * (.08 * blur(uv, 1.) + .09 * blur(uv, 3.) + .07 * blur(uv, 4.5));
   // Overall brightness is held near one level, so loud moments do not flash the screen.
   float mean = dot(textureLod(uTrail, vec2(.5), 12.).rgb, vec3(.2126, .7152, .0722));
   col *= clamp(.46 / (mean + .10), .6, 2.4);
   col = 1. - exp(-1.7 * col);
   float grey = dot(col, vec3(.2126, .7152, .0722));
-  col = max(mix(vec3(grey), col, 1.3), 0.);
+  col = max(mix(vec3(grey), col, 1.16 + .30 * uBuild), 0.);
   vec2 p = (gl_FragCoord.xy * 2. - uRes) / max(uRes.x, uRes.y);
   col *= 1. - .38 * smoothstep(.45, 1.35, length(p));
   float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
@@ -1741,8 +1742,14 @@ function keepPast(dt) {
 const mood = Analysis.newMood();
 const notes = new Float32Array(12);  // how much of each of the twelve notes is heard
 let noteEar, noteBins;               // a finer analyser that can tell single notes apart
+// Phrases and parts of the song: see src/analysis.js. swell follows the phrase, gentler in calm music.
+const form = Analysis.newForm();
+let swell = 0;
 function feel(dt) {
   const on = !!source && heard.silence < 3;
+  Analysis.hearForm(form, { heard: on, loud: on ? meanOf(60, 9000) : 0, spectrum, beat: heard.sinceBeat === 0 }, dt);
+  swell = form.build * (0.55 + 0.45 * mood.energy) * (calm.matches ? 0.4 : 1);
+  if (form.event) phraseEnds();
   Analysis.feel(mood, notes, {
     heard: on, beat: heard.sinceBeat === 0, loud: on ? meanOf(60, 9000) : 0, spectrum,
     readNotes() { noteEar.getFloatFrequencyData(noteBins); return { bins: noteBins, hz: ctx.sampleRate / noteEar.fftSize }; },
@@ -1784,15 +1791,16 @@ const beatMark = { kind: 0, turn: 0.6 };   // kind: 0 drop, 1 breath, 2 crossing
 let colors = PALETTES[settings.palette].c.map(rgb);
 // Where each palette belongs: [energy, minor].
 const FEELS = [[0.75, 0.25], [0.8, 0.8], [0.35, 0.2], [0.5, 0.7], [0.15, 0.65]];
-let feelNow = settings.palette, feelTime = 0;
+let feelNow = settings.palette, feelTime = 0, colorsFree = false;   // colors change where a phrase ends
 function moodPalette(dt) {
   feelTime += dt;
   const far = i => Math.hypot(FEELS[i][0] - mood.energy, (FEELS[i][1] - mood.minor) * 0.8);
   let best = feelNow;
   for (let i = 0; i < FEELS.length; i++) if (far(i) < far(best)) best = i;
   // Change only for a clearly better match, and after a long time to a near one, so it always keeps moving.
-  if (best !== feelNow && feelTime > 12 && far(best) < far(feelNow) - 0.10) { feelNow = best; feelTime = 0; }
-  else if (feelTime > 100) {
+  const free = colorsFree || feelTime > 130; colorsFree = false;
+  if (best !== feelNow && feelTime > 12 && free && far(best) < far(feelNow) - 0.10) { feelNow = best; feelTime = 0; }
+  else if (feelTime > 100 && free) {
     feelNow = FEELS.map((_, i) => i).filter(i => i !== feelNow).sort((a, b) => far(a) - far(b))[0]; feelTime = 0;
   }
   return feelNow;
@@ -1804,12 +1812,16 @@ function rgb(hex) {     // screen color to the light values the shader mixes
 function beat() {
   heard.sinceBeat = 0; beats++; levels.beat = 1;
   ripples.pop(); ripples.unshift(0);
-  if (beats % 16 === 0) { beatMark.kind = (beatMark.kind + 1 + Math.floor(Math.random() * 4)) % 5; beatMark.turn = Math.random() * 2 * Math.PI; }
-  if (beats % 8 === 0) motion.side *= -1;
   motion.kick += motion.side * 0.55;
 }
+// A phrase ended: the turning changes side and beats leave another mark, so changes land where the music has one.
+function phraseEnds() {
+  motion.side *= -1;
+  beatMark.kind = (beatMark.kind + 1 + Math.floor(Math.random() * 4)) % 5; beatMark.turn = Math.random() * 2 * Math.PI;
+  colorsFree = true;
+}
 function move(dt) {
-  const m = (calm.matches ? 0.4 : 1) * (0.42 + 1.15 * mood.energy);
+  const m = (calm.matches ? 0.4 : 1) * (0.42 + 1.15 * mood.energy) * (0.82 + 0.5 * swell);
   motion.kick *= Math.exp(-3.5 * dt);
   motion.turn += m * dt * (0.035 * motion.side + motion.kick);
   motion.tumble += m * dt * (0.05 + 0.75 * levels.mid);
@@ -1871,7 +1883,7 @@ function draw(now, dt) {
   gl.uniform1f(u.uKeep, Math.exp(-7 * dt));
   gl.uniform1f(u.uFade, Math.exp(-2.6 * dt));
   gl.uniform1f(u.uEcho, e);
-  gl.uniform1f(u.uPush, dt * (0.12 + 0.35 * levels.bass + e * (0.2 + 0.45 * levels.bass)));
+  gl.uniform1f(u.uPush, dt * (0.12 + 0.35 * levels.bass + 0.16 * swell + e * (0.2 + 0.45 * levels.bass)));
   gl.uniform1f(u.uTwist, dt * (motion.kick * 0.5 + e * (0.25 + 0.7 * levels.mid) * Math.sin(now * 0.21)));
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   trails.reverse();
@@ -1881,6 +1893,7 @@ function draw(now, dt) {
 
   pass(progs.finish, null, { uScene: scene.tex, uTrail: trails[0].tex });
   gl.uniform1f(progs.finish.u.uTone, tone);
+  gl.uniform1f(progs.finish.u.uBuild, swell);
   gl.uniform1f(progs.finish.u.uEcho, stage.echo);
   gl.uniform2f(progs.finish.u.uTex, trails[0].w, trails[0].h);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1925,7 +1938,7 @@ const CHARACTER = {
 const recent = [];
 let title = '', singer = '';
 const taste = (name = SCENES[stage.now].name) => settings.taste[name] || 0;
-function nextScene() {
+function nextScene(back = '') {
   // The best match for the mood and the song that was not on just now.
   const now = SCENES[stage.now], names = [...new Set(pool())].filter(n => n !== now.name);
   recent.unshift(now.name); recent.length = Math.min(recent.length, 9);
@@ -1936,11 +1949,13 @@ function nextScene() {
       - (ago < 0 ? 0 : 1.6 * Math.exp(-ago / 4)) - (SCENES[sceneNumber(n)].group === now.group ? 0.25 : 0) + 0.2 * Math.random();
     if (score > best) { best = score; stage.want = sceneNumber(n); }
   }
+  if (back) stage.want = sceneNumber(back);
   // Calm music: a wave of light or tile by tile. Lively music: star, spiral or closing in.
   const kinds = mood.energy < 0.45 ? [1, 3, 0] : [0, 2, 4, 1];
   stage.change = kinds.filter(k => k !== stage.change)[Math.floor(Math.random() * (kinds.length - (kinds.includes(stage.change) ? 1 : 0)))];
 }
 const song = { fast: [0, 0], slow: [0, 0] };
+const looks = {};                 // the scene and colors each part of the song had
 // nuc.sh writes the name of the song that plays to now.json. A new song brings a new scene and shows its name for a moment.
 async function readSong() {
   try {
@@ -1953,6 +1968,7 @@ async function readSong() {
     if (artist && short.toLowerCase().startsWith(artist.toLowerCase())) short = short.slice(artist.length).replace(/^\s*[-–—:|]\s*/, '') || short;
     if (short.toLowerCase() === title) return;
     const first = !title; title = short.toLowerCase(); singer = artist.toLowerCase();
+    Analysis.resetForm(form);
     if (held) return;
     $('song').replaceChildren(Object.assign(document.createElement('b'), { textContent: short }), artist);
     $('song').classList.add('on'); setTimeout(() => $('song').classList.remove('on'), 9000);
@@ -1961,18 +1977,32 @@ async function readSong() {
 }
 if (parent !== window) { readSong(); setInterval(readSong, 5000); }
 // On the screen, write each scene's real speed to the page server's log; ship.sh speed shows it.
-let speedMark = { frames: 0, at: 0 };
+let speedMark = { frames: 0, at: 0, late: 0, worst: 0 };   // late: pictures that took over 25 ms; worst: the longest, in ms
 const note = path => { if (parent !== window && !held) fetch('/report/' + path).catch(() => {}); };
 function noteSpeed() {
   const t = performance.now(), fps = (frames - speedMark.frames) / (t - speedMark.at) * 1000;
-  if (speedMark.at && t - speedMark.at > 5000) note(`speed/${SCENES[stage.now].name}/${fps.toFixed(1)}/${Math.round(scale * 100)}/energy-${mood.energy.toFixed(2)}/minor-${mood.minor.toFixed(2)}/light-${mood.light.toFixed(2)}/loud-${mood.loud.toFixed(2)}-of-${mood.top.toFixed(2)}`);
-  speedMark = { frames, at: t };
+  if (speedMark.at && t - speedMark.at > 5000) note(`speed/${SCENES[stage.now].name}/${fps.toFixed(1)}/${Math.round(scale * 100)}/energy-${mood.energy.toFixed(2)}/minor-${mood.minor.toFixed(2)}/light-${mood.light.toFixed(2)}/loud-${mood.loud.toFixed(2)}-of-${mood.top.toFixed(2)}/late-${speedMark.late}-worst-${speedMark.worst.toFixed(0)}ms-in-${((t - speedMark.at) / 1000).toFixed(0)}s`);
+  speedMark = { frames, at: t, late: 0, worst: 0 };
 }
 function direct(dt) {
   stage.time += dt;
-  const shift = Analysis.hearParts(song, levels.bass, (levels.mid + levels.high) / 2, dt);
-  const newPart = source && heard.silence < 5 && stage.time > 14 && shift > 0.24;
-  if (cycling() && stage.iris >= 9 && stage.want === stage.now && (newPart && (taste() < 1 || stage.time > 28) || stage.time > (taste() > 0 ? 75 : 52 - 24 * mood.energy))) nextScene();
+  Analysis.hearParts(song, levels.bass, (levels.mid + levels.high) / 2, dt);
+  // A new part of the song changes the scene right there; a part that comes back brings its scene and colors back.
+  // Without a new part the scene waits for the end of a phrase, so it never changes in the middle of one.
+  const free = cycling() && stage.iris >= 9 && stage.want === stage.now, name = SCENES[stage.now].name;
+  if (form.event === 2) {
+    if (stage.time > 5) looks[form.from] = { scene: name, colors: feelNow };
+    const look = form.back && looks[form.part];
+    note(`part/${form.part}${form.back ? '-back' : ''}/${name}/${stage.time.toFixed(0)}s/differ-${form.differ.toFixed(2)}-quick-${form.quick.toFixed(2)}-limit-${form.limit.toFixed(2)}`);
+    // Calm music keeps a scene longer; only a drop may cut in after a few seconds.
+    if (free && stage.time > (form.big ? 4 : 8 + 16 * clamp(1 - 1.6 * mood.energy)) && (taste() < 1 || stage.time > 28)) {
+      nextScene(look && look.scene !== name && settings.taste[look.scene] !== -1 && pool().includes(look.scene) ? look.scene : '');
+      if (look && settings.follow) { feelNow = look.colors; feelTime = 0; }
+    }
+  } else if (free) {
+    const due = taste() > 0 ? 110 : 78 - 22 * mood.energy;
+    if (stage.time > due + 22 || stage.time > due && form.event === 1) nextScene();
+  }
   stage.echo += ((SCENES[stage.now].echo || 0) - stage.echo) * ease(1.5, dt);
   // Build the other scenes quietly while this one plays.
   if (stage.iris >= 9) { const i = SCENES.findIndex((_, k) => !progs.scenes[k]?.u); if (i >= 0) ready(i); }
@@ -2025,6 +2055,7 @@ function frame(t) {
   if (gl.isContextLost()) return;
   frames++;
   const ms = t - last; last = t;
+  if (ms > 25 && ms < 2000 && !document.hidden) { speedMark.late++; speedMark.worst = Math.max(speedMark.worst, ms); }
   if (!infoEl.hidden) measure(t, ms);
   keepSmooth(ms);
   step(t / 1000, clamp(ms / 1000, 0.001, 0.12));
@@ -2392,7 +2423,7 @@ function drawOnce(i) {
   Object.assign(stage, was);
 }
 // For live.html and for checks from the browser console.
-window.kaleidoscope = { beatMark, mood, notes, get title() { return title; }, set title(v) { title = v; }, rate, nextScene, handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
+window.kaleidoscope = { beatMark, form, looks, get swell() { return swell; }, mood, notes, get title() { return title; }, set title(v) { title = v; }, rate, nextScene, handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
   get beats() { return beats; }, get frameMs() { return frameMs; }, get scale() { return scale; }, get gl() { return gl; } };
 </script>
 </body>

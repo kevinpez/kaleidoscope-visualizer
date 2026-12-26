@@ -1,12 +1,16 @@
 # Changelog
 
+## 0.5.0 - 2026-12-26
+
+- The picture follows longer shapes in the music. A phrase builds and settles; a new part of the song (a chorus, a drop) changes the scene right there instead of on a timer; a part that returns brings its scene and colors back. Calm music keeps a scene longer, and a scene no longer changes in the middle of a phrase.
+- Two new scenes: Liquid (colored oil under a projector lamp, for psychedelic rock) and Dunes (sand hills under a big moon).
+- `scripts/ship.sh parts` shows when the screen heard a new part; `ship.sh speed` also counts late pictures.
+
 ## 0.4.0 - 2026-12-26
 
 - Three new scenes: Peacock (the eyes of a peacock's tail in the mirrors), Fireworks (every burst is a note) and Koi (a pond seen from above, with lily pads).
 - A beat no longer always leaves the same ring in water. Every 16 beats the mark changes: a drop, a breath of the whole picture, a wave that crosses, a flower-shaped ring, or a ring that closes in.
 - `scripts/nuc.sh` can also bring the picture to the front, say what is playing, pause, resume, skip, set the volume and open a link in the computer's everyday Firefox.
-- Liquid, for psychedelic rock: colored oil under a projector lamp, like an old concert light show. Every bubble holds one note.
-- Dunes, for desert and surf guitar: rows of sand hills under a big moon, each row lit by its own pitch.
 - Three scenes for folk and country: Meadow (wheat in the evening wind, with a windmill), Wires (birds on telegraph wires at dusk, like notes on a staff) and Quilt (stitched patches, each one a note).
 
 ## 0.3.0 - 2026-12-26

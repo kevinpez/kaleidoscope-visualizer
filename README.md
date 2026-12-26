@@ -47,9 +47,11 @@ A click or a key opens the controls; a click on the picture closes them. They hi
 | Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Prism (white light split into the pitches), Strings (bowed threads), Quilt (stitched patches, each one a note) |
 | Places | Hills (the last seconds as a landscape), Aurora (northern lights over a lake), Rain (every note a drop on dark water), Skyline (every note a house with lit windows), Fire, Lava, Smoke (a lamp in a dark room), Neon (gates of light over a wet floor), Jellies (jellyfish rising through dark water), Lanterns (paper lanterns over a lake at dusk), Meadow (wheat in the evening wind), Wires (birds on telegraph wires, like notes on a staff), Fireworks, Koi (a pond seen from above) |
 
-**Cycle** picks from Everything or one round. It changes when a new part of the song starts, or after 30 to 50 seconds. **Stay on** keeps one scene. **Like** keeps the scene on the screen longer each time; **Less** leaves it out of the round.
+**Cycle** picks from Everything or one round. It changes when a new part of the song starts, and otherwise at the end of a musical phrase after about a minute. **Stay on** keeps one scene. **Like** keeps the scene on the screen longer each time; **Less** leaves it out of the round.
 
-The page listens for the mood of the music: how intense it is, how bright, and whether the key sounds major or minor. Calm music brings calm scenes, slow movement and soft changes; lively music the opposite. With **Colors: Mood** the colors follow too. Or pick one of the five color sets yourself: Stained glass, Ember, Lagoon, Orchid, Moonstone.
+The page listens for the mood of the music: how intense it is, how bright, and whether the key sounds major or minor. Calm music brings calm scenes, slow movement and soft changes; lively music the opposite. With **Colors: Mood** the colors follow too.
+
+It follows the music at three sizes. **Beats** leave a mark. A **phrase**, a few bars long, builds: the picture moves faster and glows more, and settles when the phrase ends; colors and the kind of beat mark change there, not in the middle. A new **part** of the song, like a chorus or a drop, changes the scene right then, and when a part comes back its scene and colors come back with it. The page listens live and cannot look ahead: on recordings of real music it noticed a drop 0.2 to 2 seconds after it landed and a gentler change after 2 to 4 seconds. Or pick one of the five color sets yourself: Stained glass, Ember, Lagoon, Orchid, Moonstone.
 
 **Mirrors** sets the number of mirrors, 4 to 24. **Tone** runs from soft and pale to full color. **Sensitivity** makes the picture answer more or less strongly.
 
@@ -81,7 +83,7 @@ Tried, on Windows 11 with Chrome 159 and its built-in graphics, on 2026-12-26:
 
 - The demo sound, an audio file (a WAV), mirrors, color sets and all 33 scenes: by the automated browser check and by hand-written checks in a headless Chrome.
 - The microphone button: only with Chrome's built-in **fake** microphone, which plays a test beep.
-- The sound analysis (pitches, bass/mids/highs, beats, silence, mood): 17 tests on made-up sound, on Windows; the same tests run on Linux and Mac on every push.
+- The sound analysis (pitches, bass/mids/highs, beats, silence, mood, phrases and parts): 20 tests on made-up sound, on Windows; the same tests run on Linux and Mac on every push.
 - The server behind `npm start`, on Windows, without letting it open the browser.
 
 Not tried:

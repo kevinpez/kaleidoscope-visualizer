@@ -144,6 +144,121 @@
     return song.shift = Math.abs(song.fast[0] - song.slow[0]) + Math.abs(song.fast[1] - song.slow[1]);
   }
 
+  /* ---------- form: phrases and parts of a song ---------- */
+  // Music has three sizes of time. Beats are above. A phrase is a few bars that build and then settle.
+  // A part is a verse, a chorus or a drop: the sound itself changes, and it can come back later.
+  // This listens live, so it only knows a new part once some of it has sounded: after about a second for a big change.
+  const HOP = 0.25, SHAPE = 12;                // the sound is summed up four times a second, in twelve wide bands
+  const NEAR = 12, FAR = 32, QUICK = 4;        // in hops: the last 3 s and the last second, each against the 8 s before
+  function newForm() {
+    return { hopTime: 0, sum: new Float32Array(SHAPE + 1), count: 0, past: [], top: 0.1,
+      usual: 0.06, differ: 0, quick: 0, limit: 0.2,   // how much this music usually changes, how much it changes now, and what counts as a new part
+      part: 1, made: 1, partTime: 0, print: new Float32Array(SHAPE + 1), prints: 0, parts: [],
+      wait: 0, big: false, quiet: false, gaps: [], sinceBeat: 9, phrase: 0, long: 10, build: 0, event: 0, back: false, from: 1 };
+  }
+  function meanShape(past, from, to) {
+    const out = new Float32Array(SHAPE + 1);
+    for (let k = from; k < to; k++) for (let i = 0; i <= SHAPE; i++) out[i] += past[k][i] / (to - from);
+    return out;
+  }
+  // How different two stretches of sound are: 0 the same, about 0.3 for a verse against a chorus, 1 and more for silence against a full band.
+  // loud: how much the loudness counts. Less when asking whether a part was heard before: a verse is softer against the chorus
+  // before it than it was at the start of the song.
+  function shapeGap(a, b, loud = 1.5) {
+    let d = 0;
+    for (let i = 0; i < SHAPE; i++) d += Math.abs(a[i] - b[i]);
+    return 0.5 * d + loud * Math.abs(a[SHAPE] - b[SHAPE]);
+  }
+  // One step. now: { heard, loud: mean loudness 60 to 9000 Hz, spectrum, beat }.
+  // Sets form.event: 0 nothing, 1 a phrase ended, 2 a new part began (form.part is its number, form.from the one that ended,
+  // form.back says it was heard before). form.build rises from 0 to 1 through a phrase and falls when it ends.
+  function hearForm(form, now, dt) {
+    form.event = 0;
+    if (!now.heard) {
+      form.build += (0 - form.build) * ease(2, dt);
+      form.past.length = 0; form.wait = 0; form.quiet = true; form.count = 0; form.sum.fill(0); form.hopTime = 0; form.phrase = 0;
+      return 0;
+    }
+    form.sinceBeat += dt; form.phrase += dt; form.partTime += dt;
+    if (now.beat) {
+      if (form.sinceBeat > 0.3 && form.sinceBeat < 2) { form.gaps.push(form.sinceBeat); if (form.gaps.length > 8) form.gaps.shift(); }
+      else if (form.sinceBeat >= 2) form.gaps.length = 0;
+      form.sinceBeat = 0;
+    }
+    // A phrase is sixteen beats when the beat is steady, about ten seconds when it is not.
+    form.long = 10;
+    if (form.gaps.length >= 4) {
+      const sorted = [...form.gaps].sort((a, b) => a - b), mid = sorted[sorted.length >> 1];
+      if (sorted[sorted.length - 1] - sorted[0] < 0.35 * mid) form.long = clamp(16 * mid, 7, 16);
+    }
+    form.top = Math.max(now.loud, 0.08, form.top - dt * 0.001);
+    const spectrum = now.spectrum, per = spectrum.length / SHAPE;
+    for (let i = 0; i < spectrum.length; i++) form.sum[Math.min(SHAPE - 1, Math.floor(i / per))] += spectrum[i];
+    form.sum[SHAPE] += clamp(now.loud / form.top);
+    form.count++; form.hopTime += dt;
+    let small = false;
+    if (form.hopTime >= HOP) {
+      const v = new Float32Array(SHAPE + 1);
+      let all = 0;
+      for (let i = 0; i < SHAPE; i++) { v[i] = form.sum[i] / form.count / per; all += v[i]; }
+      for (let i = 0; i < SHAPE; i++) v[i] /= all + 0.05;
+      v[SHAPE] = form.sum[SHAPE] / form.count;
+      form.sum.fill(0); form.count = 0; form.hopTime -= HOP;
+      const past = form.past;
+      past.push(v); if (past.length > NEAR + FAR) past.shift();
+      if (form.partTime > 1.5) { for (let i = 0; i <= SHAPE; i++) form.print[i] += v[i]; form.prints++; }
+      const n = past.length;
+      if (n >= NEAR + 16) {
+        form.differ = shapeGap(meanShape(past, n - NEAR, n), meanShape(past, 0, n - NEAR));
+        form.quick = shapeGap(meanShape(past, n - QUICK, n), meanShape(past, Math.max(0, n - QUICK - FAR), n - QUICK));
+        // What is usual is learned from the stretches without a change; a change itself must not raise the bar for the next one.
+        form.usual += (Math.min(form.differ, form.limit) - form.usual) * (form.differ < form.limit ? 0.02 : 0.003);
+        form.limit = clamp(2.5 * form.usual, 0.15, 0.45);
+        small = form.quick > form.limit;
+        // Parts are at least fourteen seconds long. Only a very big change, like a drop after a build, may come sooner.
+        const big = form.quick > 3 * form.limit;
+        if (!form.wait && (form.partTime > 14 || big && form.partTime > 6) && (form.differ > form.limit || form.quick > 1.5 * form.limit)) { form.wait = 4; form.big = big; }
+      }
+      // Sound after a silence is a new song or a new part.
+      if (form.quiet && n >= 2) { form.quiet = false; if (form.partTime > 8) { form.wait = 3; form.big = true; } }
+      // A change is told three quarters of a second after it is noticed: by then the newest half second
+      // is all new sound, which is what tells a part that returns from one never heard.
+      if (form.wait && --form.wait === 0 && n >= 2) {
+        const fresh = meanShape(past, n - 2, n);
+        if (fresh[SHAPE] > 0.06) newPart(form, fresh);
+      }
+    }
+    if (!form.event && (form.phrase >= form.long && (now.beat || form.phrase >= form.long + 0.7) || small && form.phrase > 0.55 * form.long)) {
+      form.event = 1; form.phrase = 0;
+    }
+    const goal = Math.pow(clamp(form.phrase / form.long), 1.5);
+    form.build += (goal - form.build) * ease(goal < form.build ? 2.2 : 1.5, dt);
+    return form.event;
+  }
+  function newPart(form, fresh) {
+    // Remember the part that ends, then see whether the new sound was here before.
+    if (form.prints >= 12) {
+      const print = form.print.map(x => x / form.prints), known = form.parts.find(p => p.id === form.part);
+      if (known) known.print = known.print.map((x, i) => 0.5 * (x + print[i]));
+      else { form.parts.push({ id: form.part, print }); if (form.parts.length > 8) form.parts.shift(); }
+    }
+    // Heard before: close to a part in memory, and clearly closer to it than to the part that just ended.
+    const ended = form.prints ? shapeGap(form.print.map(x => x / form.prints), fresh, 0.3) : 1;
+    let best = null, gap = Math.min(0.2, 0.6 * ended);
+    for (const p of form.parts) {
+      const g = shapeGap(p.print, fresh, 0.3);
+      if (p.id !== form.part && g < gap) { best = p; gap = g; }
+    }
+    form.from = form.part; form.back = !!best;
+    form.part = best ? best.id : ++form.made;
+    form.print.fill(0); form.prints = 0; form.partTime = 0; form.phrase = 0;
+    form.past.splice(0, form.past.length - QUICK);        // listen afresh: the old part must not be compared with again
+    form.event = 2;
+  }
+  // A new song: forget the parts of the last one.
+  function resetForm(form) { form.parts.length = 0; form.part = ++form.made; form.print.fill(0); form.prints = 0; form.partTime = 0; }
+
   return { clamp, ease, BANDS, BEAT_GAP, meanOf, track, hear, hearing, bandEdges, hearSilence, hearSpectrum, hearBeat, risingZero,
-    newMood, MAJOR, MINOR, keyFit, hearNotes, feel, hearParts };
+    newMood, MAJOR, MINOR, keyFit, hearNotes, feel, hearParts,
+    HOP, newForm, hearForm, resetForm, shapeGap };
 });
