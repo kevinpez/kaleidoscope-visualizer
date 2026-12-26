@@ -922,7 +922,7 @@ function keepPast(dt) {
 }
 // The mood of the music, over many seconds rather than single beats.
 // energy: 0 calm to 1 intense. light: 0 dark to 1 bright sound. minor: 0 major (warm) to 1 minor (cool).
-const mood = { energy: 0.45, light: 0.5, minor: 0.5, loud: 0, top: 0.15, beats: 0, time: 0 };
+const mood = { energy: 0.45, light: 0.5, minor: 0.5, loud: 0, top: 0.40, beats: 0, time: 0 };
 const notes = new Float32Array(12);
 let noteEar, noteBins;               // a finer analyser that can tell single notes apart
 // How well each key fits the notes heard (Krumhansl and Kessler's profiles).
@@ -961,11 +961,12 @@ function feel(dt) {
     // Loudness against the loudest part of the last minutes, how busy the beat is, and how much treble.
     const raw = meanOf(60, 9000);
     mood.loud += (raw - mood.loud) * ease(0.35, dt);
-    mood.top = Math.max(mood.loud, 0.12, mood.top - dt * 0.001);
+    mood.top = Math.max(mood.loud, 0.12, mood.top - dt * 0.0012);
     let sum = 0, weight = 0;
     for (let i = 0; i < BANDS; i++) { sum += spectrum[i]; weight += spectrum[i] * i / BANDS; }
     light = clamp((weight / Math.max(sum, 0.1) - 0.2) * 2.4);
-    energy = clamp(1.05 * Math.pow(mood.loud / mood.top, 1.8) - 0.15 + 0.16 * Math.min(mood.beats, 2) + 0.15 * (light - 0.4));
+    // Measured on real songs: full band 0.43, softer verse 0.30, a fading end 0.17.
+    energy = clamp(0.88 * clamp((mood.loud / mood.top - 0.3) / 0.8) + 0.10 * Math.min(mood.beats, 2) + 0.15 * (light - 0.4));
     mood.time += dt;
     if (mood.time > 0.2) { mood.time = 0; feelNotes(); }
     minor = clamp(0.5 + 2.2 * (keyFit(MINOR) - keyFit(MAJOR)));
@@ -1177,7 +1178,7 @@ async function readSong() {
     if (held) return;
     $('song').replaceChildren(Object.assign(document.createElement('b'), { textContent: short }), artist);
     $('song').classList.add('on'); setTimeout(() => $('song').classList.remove('on'), 9000);
-    if (!first) { mood.top = Math.max(0.12, mood.top * 0.75); if (cycling() && stage.iris >= 9 && stage.time > 6) nextScene(); }
+    if (!first) { if (cycling() && stage.iris >= 9 && stage.time > 6) nextScene(); }
   } catch { /* no song name, no harm */ }
 }
 if (parent !== window) { readSong(); setInterval(readSong, 5000); }
@@ -1186,7 +1187,7 @@ let speedMark = { frames: 0, at: 0 };
 const note = path => { if (parent !== window && !held) fetch('/report/' + path).catch(() => {}); };
 function noteSpeed() {
   const t = performance.now(), fps = (frames - speedMark.frames) / (t - speedMark.at) * 1000;
-  if (speedMark.at && t - speedMark.at > 5000) note(`speed/${SCENES[stage.now].name}/${fps.toFixed(1)}/${Math.round(scale * 100)}/energy-${mood.energy.toFixed(2)}/minor-${mood.minor.toFixed(2)}/light-${mood.light.toFixed(2)}`);
+  if (speedMark.at && t - speedMark.at > 5000) note(`speed/${SCENES[stage.now].name}/${fps.toFixed(1)}/${Math.round(scale * 100)}/energy-${mood.energy.toFixed(2)}/minor-${mood.minor.toFixed(2)}/light-${mood.light.toFixed(2)}/loud-${mood.loud.toFixed(2)}-of-${mood.top.toFixed(2)}`);
   speedMark = { frames, at: t };
 }
 function direct(dt) {
