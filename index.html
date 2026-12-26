@@ -146,6 +146,7 @@ uniform float uChange;           // which kind of scene change
 uniform vec2 uIris;             // scene change: radius reached, and which side of it to draw
 uniform vec2 uDrift;
 uniform vec4 uRipples;          // age of the last four beats, in seconds
+uniform float uBeat, uBeatTurn; // which kind of mark a beat leaves, and where a crossing wave comes from
 uniform vec3 uPal[5];
 uniform sampler2D uSpec;        // loudness by pitch, low to high
 uniform sampler2D uWave;        // the sound wave itself, closed into a loop
@@ -1206,11 +1207,17 @@ void main() {
   float r = length(p), r0 = max(r, 1e-4);
   float a = atan(p.y, p.x), w = TAU / uMirrors;
 
-  // Beats: a ring travels outward and bends the picture like a drop in water.
-  vec4 d = r - uRipples * 1.25;
+  // Beats bend the picture. The kind of mark changes every few bars, so that it does not wear out.
+  vec4 d = r - uRipples * 1.25;                                                                  // a drop in water
+  if (uBeat > 3.5) d = r - 1.9 + uRipples * 1.25;                                                // a ring that closes in
+  else if (uBeat > 2.5) d = r * (1. + .16 * cos(a * 6. + uTurn)) - uRipples * 1.25;              // a flower opens
+  else if (uBeat > 1.5) d = dot(p, vec2(cos(uBeatTurn), sin(uBeatTurn))) + 1.9 - uRipples * 2.4; // a wave crosses
   vec4 ring = exp(-d * d * 55.) * exp(-uRipples * 1.5) * smoothstep(0., .06, uRipples);
-  float wave_ = dot(ring, vec4(1.));
+  vec4 puff = exp(-uRipples * 5.) * smoothstep(0., .05, uRipples);                               // the whole picture breathes
+  if (uBeat > .5 && uBeat < 1.5) ring = vec4(0.); else puff = vec4(0.);
+  float wave_ = dot(ring, vec4(1.)) + .45 * dot(puff, vec4(1.));
   r = max(0., r - .11 * dot(ring, vec4(1.) - 2. * smoothstep(-.1, .1, d)) - .05 * wave_);
+  r *= 1. - .05 * dot(puff, vec4(1.));
 
   // Scene changes: when the new scene reaches this point. All of them are done at 2.3.
   float when = r / (1. + .13 * cos(PI * (a + uTurn) / w));                                       // a star opens
@@ -1227,7 +1234,7 @@ const END = `
 const OPEN = START + `
   vec3 col = look(p * r / r0, r, a, px);` + END;
 // Places that look real: a beat only makes the air tremble; a full ripple would look like a bubble there.
-const PLACE = OPEN.replace('.11 * dot(ring', '.022 * dot(ring').replace('- .05 * wave_', '- .010 * wave_').replace('.55 * wave_', '.40 * wave_');
+const PLACE = OPEN.replace('.11 * dot(ring', '.022 * dot(ring').replace('- .05 * wave_', '- .010 * wave_').replace('.55 * wave_', '.40 * wave_').replace('.05 * dot(puff', '.015 * dot(puff');
 const MIRRORS = START + `
   // The mirrors: fold every direction into one wedge, then fold along its length.
   a = mod(a + uTurn, 2. * w);
@@ -1524,6 +1531,7 @@ function listen(now, dt) {
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const motion = { turn: 0, kick: 0, tumble: 0.4, morph: 3, travel: 0, zoom: 1, dx: 2.3, dy: 7.1, side: 1 };
 const ripples = [9, 9, 9, 9];
+const beatMark = { kind: 0, turn: 0.6 };   // kind: 0 drop, 1 breath, 2 crossing wave, 3 flower, 4 closing ring
 let colors = PALETTES[settings.palette].c.map(rgb);
 // Where each palette belongs: [energy, minor].
 const FEELS = [[0.75, 0.25], [0.8, 0.8], [0.35, 0.2], [0.5, 0.7], [0.15, 0.65]];
@@ -1547,6 +1555,7 @@ function rgb(hex) {     // screen color to the light values the shader mixes
 function beat() {
   heard.sinceBeat = 0; beats++; levels.beat = 1;
   ripples.pop(); ripples.unshift(0);
+  if (beats % 16 === 0) { beatMark.kind = (beatMark.kind + 1 + Math.floor(Math.random() * 4)) % 5; beatMark.turn = Math.random() * 2 * Math.PI; }
   if (beats % 8 === 0) motion.side *= -1;
   motion.kick += motion.side * 0.55;
 }
@@ -1584,6 +1593,8 @@ function drawScene(which, now, radius, side) {
   gl.uniform1f(u.uHigh, levels.high);
   gl.uniform2f(u.uDrift, motion.dx, motion.dy);
   gl.uniform4fv(u.uRipples, ripples);
+  gl.uniform1f(u.uBeat, beatMark.kind);
+  gl.uniform1f(u.uBeatTurn, beatMark.turn);
   gl.uniform3fv(u.uPal, colors.flat());
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -2127,7 +2138,7 @@ function drawOnce(i) {
   Object.assign(stage, was);
 }
 // For live.html and for checks from the browser console.
-window.kaleidoscope = { mood, notes, get title() { return title; }, set title(v) { title = v; }, rate, nextScene, handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
+window.kaleidoscope = { beatMark, mood, notes, get title() { return title; }, set title(v) { title = v; }, rate, nextScene, handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
   get beats() { return beats; }, get frameMs() { return frameMs; }, get scale() { return scale; }, get gl() { return gl; } };
 </script>
 </body>
