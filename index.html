@@ -1235,6 +1235,35 @@ vec3 look(vec2 p, float r, float a, float px) {
   return col * (1.05 - .20 * r * r) * (1. + .25 * uBass);
 }`;
 
+// Dunes, for desert and surf guitar: sand hills under a big moon. Each row of dunes listens to its own pitch,
+// and its crest lights up when that pitch sounds; bass blows sand off the tops.
+const DUNES = STARS + `
+vec3 look(vec2 p, float r, float a, float px) {
+  float t = uTime * .02 + uTravel * .3;
+  vec2 moon = vec2(-.62, .44);
+  float up = clamp((p.y + .2) / 1.2, 0., 1.), md = length(p - moon);
+  vec3 warm = mix(vec3(1., .45, .22), pal(.3), .35), cool = mix(vec3(.10, .08, .30), pal(.9), .35);
+  vec3 col = mix(warm * .70, cool * .42, pow(up, .6));
+  col += starSheet(p * 7. + uDrift * .1, vec2(1., 0.), 31., 0., px * 7., .5) * smoothstep(.15, .8, p.y) * (.3 + 2.5 * uHigh);
+  col = mix(col, vec3(1., .93, .80) * (1.12 - .35 * fbm((p - moon) * 8.)), smoothstep(.215, .207, md));
+  col += warm * .32 * exp(-md * 2.2) * (1. + .6 * uBass);
+  for (float i = 0.; i < 6.; i++) {
+    float k = i / 5., x = p.x * mix(2.2, .75, k) + t * mix(.4, 1.6, k) + i * 7.3;
+    float n = noise(vec2(x, i * 3.)), slope = noise(vec2(x + .06, i * 3.)) - noise(vec2(x - .06, i * 3.));
+    float level = texture(uSpec, vec2(.04 + .13 * (5. - i) + .05 * n, .5)).r;
+    float crest = mix(.02, -.72, k) + mix(.07, .20, k) * (n - .5 + .35 * (1. - abs(2. * noise(vec2(x * 2.3, i + 20.)) - 1.))) + .06 * level * (.5 + k);
+    float deep = crest - p.y;
+    if (deep < -.08) continue;
+    float lit = smoothstep(-.012, .012, -slope + .1 * sin(deep * 14.));
+    vec3 sand = mix(mix(cool * .30, warm * .30, k), mix(warm, vec3(1., .80, .55), .4) * (.30 + .40 * k), lit);
+    sand *= (1. - .55 * smoothstep(0., .45, deep)) * (.93 + .07 * sin(deep * mix(260., 110., k) + x * 9.));   // ripples the wind left
+    sand += mix(warm, vec3(1., .9, .7), .5) * exp(-deep * 45.) * (.08 + .9 * level);                               // the crest catches the note
+    col = mix(col, sand, smoothstep(-px, px, deep));
+    col += warm * exp(-abs(deep + .015) * 60.) * fbm(vec2(x * 5. - uTime * .8, p.y * 30.)) * uBass * .5 * step(deep, 0.);   // blown sand
+  }
+  return col * (1.05 - .18 * r * r);
+}`;
+
 // Meadow, for folk and country: wheat in the evening wind. Bass is the wind, and every ear of wheat is a note.
 const MEADOW = STARS + `
 vec3 look(vec2 p, float r, float a, float px) {
@@ -1498,11 +1527,12 @@ const SCENES = [
   { name: 'Wires', group: 'Places', code: WIRES + PLACE },
   { name: 'Quilt', group: 'Classics', code: QUILT + PLACE },
   { name: 'Liquid', group: 'Classics', code: LIQUID + OPEN },
+  { name: 'Dunes', group: 'Places', code: DUNES + PLACE },
 ];
 const GROUPS = ['Mirrors', 'Stars', 'Classics', 'Places'];
 // The full round never shows two scenes of one group in a row.
 const ROUND = ['Glass', 'Warp', 'Prism', 'Lace', 'Galaxy', 'Tunnel', 'Ink', 'Aurora', 'Waves', 'Crystal', 'Nebula', 'Spectrum',
-  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi', 'Quilt', 'Meadow', 'Crystal', 'Wires', 'Liquid'];
+  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi', 'Quilt', 'Meadow', 'Crystal', 'Wires', 'Liquid', 'Dunes'];
 
 // Pass 2: soft light trails that float outward. This also smooths sudden changes.
 const TRAIL = `#version 300 es
@@ -1888,6 +1918,7 @@ const CHARACTER = {
   Wires: [.3, /bird|wire|fly|wind|highway|road|lonesome|train|travel|dylan|guthrie|willie nelson/, .65, .3],
   Quilt: [.62, /country|barn|fiddle|banjo|bluegrass|quilt|patch|jolene|dolly|hank|mountain|river/, .15, .8],
   Liquid: [.6, /psychedel|acid|trip|grateful dead|jefferson|hendrix|purple|haze|liquid|oil|lava lamp|creek|phish|jam|khruangbin|floyd|doors|cream/, .4, .5],
+  Dunes: [.4, /desert|dune|sand|sahara|caravan|khruangbin|tinariwen|glass beams|surf|oasis|mirage|dust|nomad|camel|arab|india/, .3, .5],
   Lanterns: [.3, /lantern|night|wish|light|sky|hope|float|paper|moon|lake/, .35, .2],
   Strings: [.28, /symphon|concerto|sonata|quartet|orchestra|piano|violin|cello|guitar|acoustic|classical|bach|mozart|beethoven|chopin|vivaldi|nocturne/, .45, 0],
 };
