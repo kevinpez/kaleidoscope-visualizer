@@ -41,6 +41,8 @@
   input[type=range] { width: 108px; accent-color: var(--accent); height: 28px; margin: 0; }
   .swatch { width: 44px; min-height: 28px; padding: 0; overflow: hidden; }
   .swatch[aria-pressed="true"] { border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: 1px; }
+  #now { min-width: 9ch; text-align: right; }
+  #scenes .out { opacity: .5; text-decoration: line-through; }
   #status { min-height: 1.35em; max-width: 60ch; }
   #status.bad { color: #ffb4a2; }
   .meters { display: flex; gap: 14px; margin-left: auto; color: var(--soft); font-size: 13px; }
@@ -74,6 +76,9 @@
   <div class="row">
     <div class="group" id="cycles" role="group" aria-label="Cycle through"><span class="name">Cycle</span></div>
     <button id="full">Full screen</button>
+    <div class="group" role="group" aria-label="Rate the scene on the screen"><span class="name" id="now"></span>
+      <button id="like" aria-pressed="false" title="Keep this one on longer (L)">♥ Like</button>
+      <button id="less" aria-pressed="false" title="Leave this one out (X)">Less</button></div>
   </div>
   <div class="row">
     <div class="group" id="scenes" role="group" aria-label="Stay on one scene"><span class="name">Stay on</span></div>
@@ -105,10 +110,12 @@ const PALETTES = [
   { name: 'Orchid',        c: ['#3b1a9e', '#8c22c4', '#e0318f', '#ff8a7a', '#ffd9a8'] },
   { name: 'Moonstone',     c: ['#2b3f63', '#5f86a8', '#a9c6cf', '#e6dfcf', '#d9a679'] },
 ];
-const settings = { tone: 1, scene: 0, mirrors: 12, palette: 0, sens: 1, vol: 0.7 };
+// taste: 1 for a liked scene, -1 for one to leave out
+const settings = { taste: {}, tone: 1, scene: 0, mirrors: 12, palette: 0, sens: 1, vol: 0.7 };
 try {
   const saved = JSON.parse(localStorage.getItem('kaleidoscope') || '{}');
   for (const k in settings) if (Number.isFinite(saved[k])) settings[k] = saved[k];
+  for (const k in saved.taste) if ([1, -1].includes(saved.taste[k])) settings.taste[k] = saved.taste[k];
 } catch { /* storage can be blocked; defaults are fine */ }
 const wanted = { scene: ask.get('scene')?.toLowerCase() };   // read once the scenes are known
 if (ask.has('tone')) settings.tone = +ask.get('tone') || 0;
@@ -535,8 +542,10 @@ vec3 look(vec2 p, float r, float a, float px) {
   for (int k = 0; k < 30; k++) {
     float age = float(k) + uHistAt.y, t = age / 30.;
     float base = mix(-1.04, .20, 1. - pow(1. - t, 1.8));
-    float x = abs(p.x) * mix(.50, 1.35, t);
-    float v = texture(uHist, vec2(clamp(x * .52, .008, .99), (uHistAt.x - float(k) + .5) / 48.)).r;
+    float x = (sqrt(p.x * p.x + .02) - .06) * mix(.50, 1.35, t);
+    float u = clamp(x * .52, .03, .99) * 64. - .5, f = fract(u);
+    u = (floor(u) + f * f * (3. - 2. * f) + .5) / 64.;
+    float v = texture(uHist, vec2(u, (uHistAt.x - float(k) + .5) / 48.)).r;
     float top = base + (v * v * .75 + v * .25) * mix(.46, .15, t) * smoothstep(2.3, 1.2, x);
     float d = p.y - top;
     vec3 tint = pal(clamp(x * .52, 0., 1.));
@@ -1046,18 +1055,20 @@ const sceneNumber = name => SCENES.findIndex(x => x.name === name);
 let place = 0;                    // where we are in the round
 const firstScene = cycling() ? sceneNumber(pool()[0]) : settings.scene - 1;
 const stage = { now: firstScene, old: firstScene, want: firstScene, iris: 9, time: 0, echo: SCENES[firstScene].echo || 0 };
+const taste = () => settings.taste[SCENES[stage.now].name] || 0;
 function nextScene() {
-  const names = pool();
-  place = (place + 1) % names.length;
+  const names = pool(), from = place;
+  do place = (place + 1) % names.length;
+  while (place !== from && (settings.taste[names[place]] === -1 || names[place] === SCENES[stage.now].name));
   stage.want = sceneNumber(names[place]);
 }
 const song = { fast: [0, 0], slow: [0, 0] };
 // On the screen, write each scene's real speed to the page server's log; ship.sh speed shows it.
 let speedMark = { frames: 0, at: 0 };
+const note = path => { if (parent !== window && !held) fetch('/report/' + path).catch(() => {}); };
 function noteSpeed() {
   const t = performance.now(), fps = (frames - speedMark.frames) / (t - speedMark.at) * 1000;
-  if (parent !== window && !held && speedMark.at && t - speedMark.at > 5000)
-    fetch(`/report/speed/${SCENES[stage.now].name}/${fps.toFixed(1)}/${Math.round(scale * 100)}`).catch(() => {});
+  if (speedMark.at && t - speedMark.at > 5000) note(`speed/${SCENES[stage.now].name}/${fps.toFixed(1)}/${Math.round(scale * 100)}`);
   speedMark = { frames, at: t };
 }
 function direct(dt) {
@@ -1069,10 +1080,11 @@ function direct(dt) {
   });
   const shift = song.shift = Math.abs(song.fast[0] - song.slow[0]) + Math.abs(song.fast[1] - song.slow[1]);
   const newPart = source && silence < 5 && stage.time > 14 && shift > 0.24;
-  if (cycling() && stage.iris >= 9 && stage.want === stage.now && (newPart || stage.time > 40)) nextScene();
+  if (cycling() && stage.iris >= 9 && stage.want === stage.now && (newPart && (taste() < 1 || stage.time > 28) || stage.time > (taste() > 0 ? 70 : 40))) nextScene();
   stage.echo += ((SCENES[stage.now].echo || 0) - stage.echo) * ease(1.5, dt);
   // Build the other scenes quietly while this one plays.
   if (stage.iris >= 9) { const i = SCENES.findIndex((_, k) => !progs.scenes[k]?.u); if (i >= 0) ready(i); }
+  if (tasteShown !== stage.now) showTaste();
   if (stage.iris < 9) {
     stage.iris += dt * (0.35 + 0.75 * stage.iris);
     if (stage.iris > 2.7) stage.iris = 9;
@@ -1343,6 +1355,27 @@ function setScene(i) {
   document.querySelectorAll('[data-scene]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.scene === settings.scene));
   save();
 }
+// Like keeps the scene on longer. Less leaves it out of the round and moves on. The same button again takes it back.
+function rate(v) {
+  const name = SCENES[stage.now].name, now = taste() === v ? 0 : v;
+  if (now) settings.taste[name] = now; else delete settings.taste[name];
+  save(); showTaste();
+  note(`taste/${name}/${{ 1: 'like', 0: 'neutral', [-1]: 'less' }[now]}`);
+  say(now > 0 ? `${name} stays longer from now on.` : now < 0 ? `${name} is left out from now on.` : `${name} is back to normal.`);
+  if (now < 0 && cycling() && stage.iris >= 9) nextScene();
+}
+let tasteShown = '';
+function showTaste() {
+  $('like').setAttribute('aria-pressed', taste() === 1); $('less').setAttribute('aria-pressed', taste() === -1);
+  $('now').textContent = SCENES[stage.now].name;
+  tasteShown = stage.now;
+  document.querySelectorAll('#scenes [data-scene]').forEach(b => {
+    const x = SCENES[b.dataset.scene - 1].name, v = settings.taste[x];
+    b.textContent = (v === 1 ? '♥ ' : '') + x; b.classList.toggle('out', v === -1);
+  });
+}
+$('like').onclick = () => rate(1);
+$('less').onclick = () => rate(-1);
 function sceneButton(box, name, number, title) {
   const b = document.createElement('button');
   b.textContent = name; b.dataset.scene = number; b.title = title; b.onclick = () => setScene(number);
@@ -1387,6 +1420,8 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === 'f') toggleFull();
   else if (k === 'i') { infoEl.hidden = !infoEl.hidden; mark = 0; infoEl.textContent = 'Measuring for 5 seconds…'; }
+  else if (k === 'l') rate(1);
+  else if (k === 'x') rate(-1);
   else if (k === 'c') setPalette(settings.palette + 1);
   else if (k === 's') setScene((stage.want + 1) % SCENES.length + 1);
   else if (k === 'arrowup') setMirrors(settings.mirrors + 2);
@@ -1434,7 +1469,7 @@ function takeOver(from) {
   const one = sceneNumber(from.round), some = GROUPS.indexOf(from.round);
   setScene(one >= 0 ? one + 1 : some >= 0 ? 101 + some : 0);
   if (cycling() && pool()[from.place] === from.scene) place = from.place;
-  stage.time = from.time;
+  stage.time = from.time; showTaste();
   Object.assign(motion, from.motion); Object.assign(ears, from.ears); Object.assign(song, from.song);
   spectrum.set(from.spectrum); tone = from.tone;
   colors.forEach((c, i) => from.colors[i]?.forEach((v, j) => { c[j] = v; }));
@@ -1448,7 +1483,7 @@ function drawOnce(i) {
   Object.assign(stage, was);
 }
 // For live.html and for checks from the browser console.
-window.kaleidoscope = { handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
+window.kaleidoscope = { rate, nextScene, handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
   get beats() { return beats; }, get frameMs() { return frameMs; }, get scale() { return scale; }, get gl() { return gl; } };
 </script>
 </body>
