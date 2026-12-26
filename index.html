@@ -922,7 +922,7 @@ function keepPast(dt) {
 }
 // The mood of the music, over many seconds rather than single beats.
 // energy: 0 calm to 1 intense. light: 0 dark to 1 bright sound. minor: 0 major (warm) to 1 minor (cool).
-const mood = { energy: 0.45, light: 0.5, minor: 0.5, loud: 0, top: 0.40, beats: 0, time: 0 };
+const mood = { energy: 0.45, light: 0.5, minor: 0.5, loud: 0, top: 0.24, beats: 0, time: 0 };
 const notes = new Float32Array(12);
 let noteEar, noteBins;               // a finer analyser that can tell single notes apart
 // How well each key fits the notes heard (Krumhansl and Kessler's profiles).
@@ -961,12 +961,12 @@ function feel(dt) {
     // Loudness against the loudest part of the last minutes, how busy the beat is, and how much treble.
     const raw = meanOf(60, 9000);
     mood.loud += (raw - mood.loud) * ease(0.35, dt);
-    mood.top = Math.max(mood.loud, 0.12, mood.top - dt * 0.0012);
+    mood.top = Math.max(mood.loud, 0.10, mood.top - dt * 0.0005);
     let sum = 0, weight = 0;
     for (let i = 0; i < BANDS; i++) { sum += spectrum[i]; weight += spectrum[i] * i / BANDS; }
     light = clamp((weight / Math.max(sum, 0.1) - 0.2) * 2.4);
-    // Measured on real songs: full band 0.43, softer verse 0.30, a fading end 0.17.
-    energy = clamp(0.88 * clamp((mood.loud / mood.top - 0.3) / 0.8) + 0.10 * Math.min(mood.beats, 2) + 0.15 * (light - 0.4));
+    // On real songs loud is about 0.24 with the full band, 0.12 in a softer verse and 0.02 in a fading end.
+    energy = clamp(0.88 * clamp((mood.loud / mood.top - 0.2) / 0.8) + 0.10 * Math.min(mood.beats, 2) + 0.15 * (light - 0.4));
     mood.time += dt;
     if (mood.time > 0.2) { mood.time = 0; feelNotes(); }
     minor = clamp(0.5 + 2.2 * (keyFit(MINOR) - keyFit(MAJOR)));
@@ -1591,7 +1591,7 @@ function takeOver(from) {
   held = false;
   Object.assign(settings, from.settings);
   followMood(settings.follow); setMirrors(settings.mirrors); setPalette(settings.palette);
-  Object.assign(mood, from.mood); if (from.notes) notes.set(from.notes); feelNow = from.feelNow ?? feelNow;
+  Object.assign(mood, from.mood); mood.top = Math.max(mood.top, 0.2); if (from.notes) notes.set(from.notes); feelNow = from.feelNow ?? feelNow;
   const at = sceneNumber(from.scene);
   if (at >= 0) Object.assign(stage, { now: at, old: at, want: at, iris: 9, echo: SCENES[at].echo || 0 });
   const one = sceneNumber(from.round), some = GROUPS.indexOf(from.round);
