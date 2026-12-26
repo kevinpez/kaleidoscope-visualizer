@@ -91,7 +91,7 @@ Not tried:
 - **`start.cmd` since it was changed** to fall back to Node.js when Python is missing. The Python path in it is the one used all along.
 - **Mac and Linux by hand.** `start.sh` has only been checked for syntax. Safari has not been tried at all.
 - **Firefox**, apart from the TV setup below.
-- **The TV computer scripts** (`scripts/nuc.sh`, `scripts/ship.sh`) since the files were moved into folders. They ran daily in the earlier flat layout; the changed versions have only been checked for syntax.
+- **Most of the TV computer scripts** since the files were moved into folders. `scripts/ship.sh` has sent one version to a running screen that way, and it faded in. `scripts/nuc.sh on`, `listen`, `youtube` and `off` have not been run from their new place; they ran daily in the earlier flat layout.
 - Phones and tablets.
 - Whether the flashing limit meets any accessibility standard.
 
