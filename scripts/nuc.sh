@@ -6,6 +6,8 @@
 #   nuc.sh youtube LINK   play a YouTube video, playlist or live stream and move with it
 #   nuc.sh off         close it; the page underneath is still there
 #   nuc.sh status
+#   nuc.sh front      put the picture back in front of the other windows
+#   nuc.sh playing    what every player on this computer is playing
 # After on, loud or listen you can add a scene (glass, warp, hills...), a round (everything, mirrors, stars, classics, places) tone=0 to tone=100 (soft to full color),
 # sound=0 to sound=100 (the NUC's own volume) and "info".
 # It has its own Firefox profile and touches no other window or service.
@@ -62,6 +64,19 @@ case "${1:-}" in
         fi
       done
     done; exit;;
+  front)   # put the picture in front of every other window again, without touching them
+    q=$(command -v qdbus6 || command -v qdbus) || { echo "needs qdbus (KDE)" >&2; exit 1; }
+    f=$(mktemp --suffix=.js)
+    echo 'for (const w of workspace.windowList()) if (/^Kaleidoscope/.test(w.caption)) { w.minimized = false; workspace.activeWindow = w; }' > "$f"
+    n=$("$q" org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$f" "kaleidoscope-front-$$")
+    "$q" org.kde.KWin "/Scripting/Script$n" org.kde.kwin.Script.run; sleep 1
+    "$q" org.kde.KWin "/Scripting/Script$n" org.kde.kwin.Script.stop; rm -f "$f"; echo "in front"; exit 0;;
+  playing)   # every player this computer has, and whether it sounds
+    for bus in $(busctl --user list --no-legend | grep -o '^org\.mpris[^ ]*' || true); do
+      state=$(busctl --user get-property "$bus" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player PlaybackStatus 2>/dev/null | cut -d'"' -f2)
+      song=$(busctl --user get-property "$bus" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Metadata 2>/dev/null | grep -oE 'xesam:title" s "[^"]*"' | cut -d'"' -f3)
+      echo "${state:-?}: ${song:-no name}"
+    done; exit 0;;
   status) running && echo showing || echo "not showing"; exit 0;;
   on) query='play=demo&volume=0';;
   loud) query='play=demo&volume=0.6';;
