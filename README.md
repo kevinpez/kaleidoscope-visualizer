@@ -1,6 +1,6 @@
 # Kaleidoscope
 
-A sound visualizer for the browser: mirrored stained glass, and 30 other scenes, that move with music. It is one page with no build step, no libraries and no downloads; it works without a network.
+A sound visualizer for the browser: mirrored stained glass, and 31 other scenes, that move with music. It is one page with no build step, no libraries and no downloads; it works without a network.
 
 ![The Glass scene: mirrored stained glass in red, yellow and blue](docs/screenshot.jpg)
 
@@ -38,7 +38,7 @@ A click or a key opens the controls; a click on the picture closes them. They hi
 
 ## Scenes
 
-![All 31 scenes on one sheet](docs/scenes.jpg)
+![All 32 scenes on one sheet](docs/scenes.jpg)
 
 | Round | Scenes |
 | --- | --- |
@@ -79,7 +79,7 @@ The page listens for the mood of the music: how intense it is, how bright, and w
 
 Tried, on Windows 11 with Chrome 159 and its built-in graphics, on 2026-12-26:
 
-- The demo sound, an audio file (a WAV), mirrors, color sets and all 31 scenes: by the automated browser check and by hand-written checks in a headless Chrome.
+- The demo sound, an audio file (a WAV), mirrors, color sets and all 32 scenes: by the automated browser check and by hand-written checks in a headless Chrome.
 - The microphone button: only with Chrome's built-in **fake** microphone, which plays a test beep.
 - The sound analysis (pitches, bass/mids/highs, beats, silence, mood): 17 tests on made-up sound, on Windows; the same tests run on Linux and Mac on every push.
 - The server behind `npm start`, on Windows, without letting it open the browser.

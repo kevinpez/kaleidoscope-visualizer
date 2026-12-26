@@ -1199,6 +1199,42 @@ vec3 look(vec2 p, float r, float a, float px) {
   return col + starSheet(p * 6. + uDrift * .2, vec2(1., 0.), 77., .1, px * 6., .35) * vec3(.8, 1., .95) * (.05 + 2. * uHigh);
 }`;
 
+// Liquid, for psychedelic rock: colored oil between two glass plates on a projector, as at an old concert light show.
+// Mids stir the dye, bass swells the bubbles, and every bubble holds one note.
+const LIQUID = STARS + `
+float dye(vec2 u, float t) { return fbm(u * 1.5 + vec2(t * .4, -t * .3)) * 3.2 + t * .5; }
+vec3 look(vec2 p, float r, float a, float px) {
+  float t = uTime * .05 + uMorph * .10 + uTravel * .5;
+  vec2 u = p * .85 + uDrift * .05;
+  u += (.55 + .45 * uMid) * (vec2(fbm(u * 1.2 + vec2(t, -t * .7)), fbm(u * 1.2 + vec2(5.2 - t * .8, 1.3 + t))) - .5);
+  u += .35 * (vec2(fbm(u * 2.3 + vec2(-t * 1.3, 9.)), fbm(u * 2.3 + vec2(3., t * 1.1))) - .5);
+  float band = dye(u, t);
+  float tri = abs(fract(band) * 2. - 1.);
+  vec3 col = pal(tri) * (.30 + .55 * tri);
+  col = mix(col, pal(1. - tri).gbr * .6, .35 * smoothstep(.35, .65, fbm(u * 3. - t)));   // a second dye bleeds in
+  col *= .35 + .65 * smoothstep(.0, .10, tri) * smoothstep(1., .90, tri);                 // dark seams where two colors meet
+  // Bubbles of oil: each bends the picture under it like a lens.
+  for (float i = 0.; i < 9.; i++) {
+    vec2 h = hash2(vec2(i, 3.));
+    float ph = t * (.6 + .8 * h.x) + i * 2.4, level = texture(uSpec, vec2(.03 + .8 * h.x, .5)).r;
+    vec2 c = vec2(1.55 * sin(ph + 1.7 * h.y), .85 * sin(ph * 1.27 + i));
+    float rad = (.10 + .16 * h.y) * (1. + .25 * uBass + .5 * level);
+    vec2 e = (p - c) / rad;
+    e *= 1. + .10 * sin(atan(e.y, e.x) * 3. + uTime * .7 + i) * (.4 + uMid);              // it wobbles
+    float d = length(e);
+    if (d > 1.15) continue;
+    float n = sqrt(max(0., 1. - d * d));
+    float in_ = abs(fract(dye(u - (p - c) * .9 * n + i, t) + h.x) * 2. - 1.);
+    vec3 oil = mix(pal(in_), pal(h.x).brg, .35) * (.35 + .5 * n + (.5 + 1.2 * n) * level);
+    col = mix(col, oil, smoothstep(1., .93, d));
+    float rim = exp(-(d - .96) * (d - .96) * 260.);
+    col = col * (1. - .55 * rim) + pal(h.y) * rim * (.10 + .5 * level + 1.2 * uHigh);
+    col += vec3(1., .95, .85) * exp(-dot(e + vec2(.38, -.42), e + vec2(.38, -.42)) * 26.) * (.12 + .5 * level);   // the lamp, mirrored in it
+  }
+  // The projector: brightest in the middle, a round edge of light.
+  return col * (1.05 - .20 * r * r) * (1. + .25 * uBass);
+}`;
+
 // Meadow, for folk and country: wheat in the evening wind. Bass is the wind, and every ear of wheat is a note.
 const MEADOW = STARS + `
 vec3 look(vec2 p, float r, float a, float px) {
@@ -1461,11 +1497,12 @@ const SCENES = [
   { name: 'Meadow', group: 'Places', code: MEADOW + PLACE },
   { name: 'Wires', group: 'Places', code: WIRES + PLACE },
   { name: 'Quilt', group: 'Classics', code: QUILT + PLACE },
+  { name: 'Liquid', group: 'Classics', code: LIQUID + OPEN },
 ];
 const GROUPS = ['Mirrors', 'Stars', 'Classics', 'Places'];
 // The full round never shows two scenes of one group in a row.
 const ROUND = ['Glass', 'Warp', 'Prism', 'Lace', 'Galaxy', 'Tunnel', 'Ink', 'Aurora', 'Waves', 'Crystal', 'Nebula', 'Spectrum',
-  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi', 'Quilt', 'Meadow', 'Crystal', 'Wires'];
+  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi', 'Quilt', 'Meadow', 'Crystal', 'Wires', 'Liquid'];
 
 // Pass 2: soft light trails that float outward. This also smooths sudden changes.
 const TRAIL = `#version 300 es
@@ -1850,6 +1887,7 @@ const CHARACTER = {
   Meadow: [.42, /country|folk|field|meadow|harvest|farm|grass|barley|gold|summer|home|denver|cash|seeger/, .2, .4],
   Wires: [.3, /bird|wire|fly|wind|highway|road|lonesome|train|travel|dylan|guthrie|willie nelson/, .65, .3],
   Quilt: [.62, /country|barn|fiddle|banjo|bluegrass|quilt|patch|jolene|dolly|hank|mountain|river/, .15, .8],
+  Liquid: [.6, /psychedel|acid|trip|grateful dead|jefferson|hendrix|purple|haze|liquid|oil|lava lamp|creek|phish|jam|khruangbin|floyd|doors|cream/, .4, .5],
   Lanterns: [.3, /lantern|night|wish|light|sky|hope|float|paper|moon|lake/, .35, .2],
   Strings: [.28, /symphon|concerto|sonata|quartet|orchestra|piano|violin|cello|guitar|acoustic|classical|bach|mozart|beethoven|chopin|vivaldi|nocturne/, .45, 0],
 };

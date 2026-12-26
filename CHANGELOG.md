@@ -5,6 +5,7 @@
 - Three new scenes: Peacock (the eyes of a peacock's tail in the mirrors), Fireworks (every burst is a note) and Koi (a pond seen from above, with lily pads).
 - A beat no longer always leaves the same ring in water. Every 16 beats the mark changes: a drop, a breath of the whole picture, a wave that crosses, a flower-shaped ring, or a ring that closes in.
 - `scripts/nuc.sh` can also bring the picture to the front, say what is playing, pause, resume, skip, set the volume and open a link in the computer's everyday Firefox.
+- Liquid, for psychedelic rock: colored oil under a projector lamp, like an old concert light show. Every bubble holds one note.
 - Three scenes for folk and country: Meadow (wheat in the evening wind, with a windmill), Wires (birds on telegraph wires at dusk, like notes on a staff) and Quilt (stitched patches, each one a note).
 
 ## 0.3.0 - 2026-12-26
