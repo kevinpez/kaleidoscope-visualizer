@@ -98,12 +98,12 @@
   <input id="file" type="file" accept="audio/*,video/mp4,video/webm" hidden>
 </section>
 
+<script src="src/analysis.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
 const ask = new URLSearchParams(location.search);
-const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
-const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+const { clamp, ease, BANDS } = Analysis;      // the sound analysis itself is in src/analysis.js
 
 /* ---------- settings ---------- */
 // Five colors each, ordered from the lowest pitch to the highest.
@@ -155,6 +155,7 @@ uniform vec4 uPlate;            // two vibration patterns of the plate
 uniform float uPlateMix;
 const float PI = 3.14159265, TAU = 6.2831853;
 
+// hash22 from "Hash without Sine" by Dave Hoskins, MIT license: see THIRD-PARTY-NOTICES.md
 vec2 hash2(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
   q += dot(q, q.yzx + 33.33);
@@ -171,6 +172,7 @@ vec3 pal(float t) {
 
 const GLASS = `
 // One sheet of broken glass. Every piece is tuned to one pitch and lights with it.
+// The distance to a piece's edge follows Inigo Quilez's "Voronoi - distances", MIT license: see THIRD-PARTY-NOTICES.md
 vec3 glass(vec2 x, float seed, float px, float keep) {
   vec2 n = floor(x), f = fract(x), mg = vec2(0.), mr = vec2(0.);
   float md = 8.;
@@ -1180,47 +1182,36 @@ function pass(prog, to, textures) {
 }
 
 /* ---------- listening ---------- */
-const BANDS = 64, WAVE = 512, ROWS = 48;
+const WAVE = 512, ROWS = 48;
 const waveBytes = new Uint8Array(WAVE).fill(128), wave = new Float32Array(WAVE);
 const history = { row: 0, part: 0, fresh: true };
 const sand = { modes: [1, 2, 2, 3], mix: 1, time: 0 };
 let samples, wavePeak = 0.1;
 const spectrum = new Float32Array(BANDS), specBytes = new Uint8Array(BANDS);
 const levels = { bass: 0, mid: 0, high: 0, beat: 0 };
-const ears = { bass: track(), mid: track(), high: track() };
-let ctx, analyser, bins, specPeak = 0.3, lowAvg = 0, lowDev = 0.02, lastLow = 0, sinceBeat = 9;
+const ears = { bass: Analysis.track(), mid: Analysis.track(), high: Analysis.track() };
+const heard = Analysis.hearing();    // peaks and averages, seconds since the last beat, seconds of silence
+let ctx, analyser, bins;
 let source = null;               // { kind, stop }
-let beats = 0, silence = 0;
-function track() { return { peak: 0.25, avg: 0 }; }
+let beats = 0;
 
 function resetEars() {
-  for (const k in ears) ears[k] = track();
-  specPeak = 0.3; lowAvg = 0; lowDev = 0.02; lastLow = 0; sinceBeat = 9; silence = 0;
+  for (const k in ears) ears[k] = Analysis.track();
+  Object.assign(heard, Analysis.hearing());
 }
-function meanOf(lo, hi) {
-  const hz = ctx.sampleRate / analyser.fftSize;
-  const a = Math.max(1, Math.floor(lo / hz)), b = Math.min(bins.length - 1, Math.max(a, Math.ceil(hi / hz)));
-  let sum = 0;
-  for (let i = a; i <= b; i++) sum += bins[i];
-  return sum / (b - a + 1) / 255;
-}
-// Follows the loudness of the source, so quiet and loud music both fill the range.
-function hear(ear, raw, dt) {
-  ear.peak = Math.max(raw, ear.peak + (0.16 - ear.peak) * ease(0.10, dt));
-  ear.avg += (raw - ear.avg) * ease(0.9, dt);
-  const v = 0.55 * Math.pow(raw / ear.peak, 2) + 1.9 * (raw - ear.avg) / ear.peak;
-  return clamp(v * settings.sens) * clamp((raw - 0.03) / 0.06);
-}
+const binHz = () => ctx.sampleRate / analyser.fftSize;
+const meanOf = (lo, hi) => Analysis.meanOf(bins, binHz(), lo, hi);
+const hear = (ear, raw, dt) => Analysis.hear(ear, raw, dt, settings.sens);
 // One stretch of the sound wave, started at a rising zero so it stands still, with its ends joined.
 function traceWave(now, dt) {
-  const quiet = !source || silence > 5;
+  const quiet = !source || heard.silence > 5;
   if (!quiet) {
     samples ??= new Float32Array(analyser.fftSize);
     analyser.getFloatTimeDomainData(samples);
   }
   let from = 0, top = 0.02;
   if (!quiet) {
-    while (from < 700 && !(samples[from] <= 0 && samples[from + 1] > 0)) from++;
+    from = Analysis.risingZero(samples);
     for (let i = 0; i < samples.length; i++) top = Math.max(top, Math.abs(samples[i]));
     wavePeak = Math.max(top, wavePeak + (top - wavePeak) * ease(3, dt));
   }
@@ -1239,7 +1230,7 @@ function keepPast(dt) {
   if (history.part >= 1) { history.part %= 1; history.row = (history.row + 1) % ROWS; history.fresh = true; }
   // The plate moves to a new figure on a beat, picked by the loudest pitch.
   sand.time += dt; sand.mix += (1 - sand.mix) * ease(2.2, dt);
-  if (sand.time > 6 || (sand.time > 1.9 && sinceBeat < 0.05)) {
+  if (sand.time > 6 || (sand.time > 1.9 && heard.sinceBeat < 0.05)) {
     let best = 0;
     for (let i = 1; i < BANDS; i++) if (spectrum[i] > spectrum[best]) best = i;
     const n = 1 + Math.floor(best / BANDS * 6), m = n + 1 + (sand.turn = ((sand.turn || 0) + 1) % 4);
@@ -1248,69 +1239,26 @@ function keepPast(dt) {
 }
 // The mood of the music, over many seconds rather than single beats.
 // energy: 0 calm to 1 intense. light: 0 dark to 1 bright sound. minor: 0 major (warm) to 1 minor (cool).
-const mood = { energy: 0.45, light: 0.5, minor: 0.5, loud: 0, top: 0.24, beats: 0, time: 0 };
-const notes = new Float32Array(12);
+const mood = Analysis.newMood();
+const notes = new Float32Array(12);  // how much of each of the twelve notes is heard
 let noteEar, noteBins;               // a finer analyser that can tell single notes apart
-// How well each key fits the notes heard (Krumhansl and Kessler's profiles).
-const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
-const MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
-function keyFit(profile) {
-  const mean = a => a.reduce((x, y) => x + y) / 12, nm = mean(notes), pm = mean(profile);
-  let best = -1;
-  for (let key = 0; key < 12; key++) {
-    let up = 0, nn = 0, pp = 0;
-    for (let i = 0; i < 12; i++) {
-      const n = notes[(i + key) % 12] - nm, p = profile[i] - pm;
-      up += n * p; nn += n * n; pp += p * p;
-    }
-    best = Math.max(best, up / Math.sqrt(nn * pp + 1e-9));
-  }
-  return best;
-}
-function feelNotes() {
-  noteEar.getFloatFrequencyData(noteBins);
-  const hz = ctx.sampleRate / noteEar.fftSize, now = new Float32Array(12);
-  for (let note = 45; note < 88; note++) {               // A2 to E6
-    const at = 440 * 2 ** ((note - 69) / 12) / hz;
-    let top = -100;
-    for (let i = Math.round(at * 0.985); i <= Math.round(at * 1.015); i++) top = Math.max(top, noteBins[i]);
-    now[note % 12] += 10 ** (Math.max(-100, top) / 20);
-  }
-  const most = Math.max(...now, 1e-5);
-  for (let i = 0; i < 12; i++) notes[i] += (now[i] / most - notes[i]) * 0.03;
-}
 function feel(dt) {
-  mood.beats *= Math.exp(-dt / 8);
-  if (sinceBeat === 0) mood.beats += 1 / 8;        // beats a second
-  let energy = 0.3, light = 0.4, minor = 0.5;            // without sound: calm
-  if (source && silence < 3) {
-    // Loudness against the loudest part of the last minutes, how busy the beat is, and how much treble.
-    const raw = meanOf(60, 9000);
-    mood.loud += (raw - mood.loud) * ease(0.35, dt);
-    mood.top = Math.max(mood.loud, 0.10, mood.top - dt * 0.0005);
-    let sum = 0, weight = 0;
-    for (let i = 0; i < BANDS; i++) { sum += spectrum[i]; weight += spectrum[i] * i / BANDS; }
-    light = clamp((weight / Math.max(sum, 0.1) - 0.2) * 2.4);
-    // On real songs loud is about 0.24 with the full band, 0.12 in a softer verse and 0.02 in a fading end.
-    energy = clamp(0.88 * clamp((mood.loud / mood.top - 0.2) / 0.8) + 0.10 * Math.min(mood.beats, 2) + 0.15 * (light - 0.4));
-    mood.time += dt;
-    if (mood.time > 0.2) { mood.time = 0; feelNotes(); }
-    minor = clamp(0.5 + 2.2 * (keyFit(MINOR) - keyFit(MAJOR)));
-  }
-  mood.energy += (energy - mood.energy) * ease(0.22, dt);
-  mood.light += (light - mood.light) * ease(0.15, dt);
-  mood.minor += (minor - mood.minor) * ease(0.10, dt);
+  const on = !!source && heard.silence < 3;
+  Analysis.feel(mood, notes, {
+    heard: on, beat: heard.sinceBeat === 0, loud: on ? meanOf(60, 9000) : 0, spectrum,
+    readNotes() { noteEar.getFloatFrequencyData(noteBins); return { bins: noteBins, hz: ctx.sampleRate / noteEar.fftSize }; },
+  }, dt);
 }
 function follow(key, value, dt, up, down) {
   levels[key] += (value - levels[key]) * ease(value > levels[key] ? up : down, dt);
 }
 function listen(now, dt) {
-  sinceBeat += dt;
+  heard.sinceBeat += dt;
   if (source) {
     analyser.getByteFrequencyData(bins);
-    silence = meanOf(35, 13000) > 0.012 ? 0 : silence + dt;
+    Analysis.hearSilence(heard, bins, binHz(), dt);
   }
-  if (!source || silence > 5) {
+  if (!source || heard.silence > 5) {
     // No sound: slow drifting light, so the screen is never dead.
     for (let i = 0; i < BANDS; i++) {
       const v = 0.42 + 0.3 * Math.sin(now * 0.5 + i * 0.33) * Math.sin(now * 0.23 - i * 0.12);
@@ -1324,22 +1272,8 @@ function listen(now, dt) {
   follow('mid', hear(ears.mid, meanOf(300, 2200), dt), dt, 16, 5);
   follow('high', hear(ears.high, meanOf(5000, 13000), dt), dt, 30, 8);
 
-  let top = 0;
-  for (let i = 0; i < BANDS; i++) {
-    const lo = 45 * Math.pow(220, i / BANDS), hi = 45 * Math.pow(220, (i + 1) / BANDS);
-    const raw = meanOf(lo, hi) * (0.8 + 0.7 * i / BANDS);
-    top = Math.max(top, raw);
-    const v = clamp(Math.pow(raw / specPeak, 1.7) * settings.sens) * clamp((raw - 0.03) / 0.06);
-    spectrum[i] += (v - spectrum[i]) * ease(v > spectrum[i] ? 20 : 4.5, dt);
-  }
-  specPeak = Math.max(top, specPeak + (0.2 - specPeak) * ease(0.12, dt));
-
-  // A beat is a jump in low sound that stands out from the last seconds.
-  const low = meanOf(35, 130), rise = Math.max(0, low - lastLow);
-  if (rise > lowAvg + (2.2 / settings.sens) * lowDev + 0.035 && low > 0.2 && sinceBeat > 0.34) beat();
-  lowAvg += (rise - lowAvg) * ease(1.2, dt);
-  lowDev += (Math.abs(rise - lowAvg) - lowDev) * ease(1.2, dt);
-  lastLow += (low - lastLow) * ease(30, dt);
+  Analysis.hearSpectrum(spectrum, bins, binHz(), heard, dt, settings.sens);
+  if (Analysis.hearBeat(heard, bins, binHz(), dt, settings.sens)) beat();
   levels.beat *= Math.exp(-5 * dt);
 }
 
@@ -1368,7 +1302,7 @@ function rgb(hex) {     // screen color to the light values the shader mixes
   return [1, 3, 5].map(i => Math.pow(parseInt(hex.slice(i, i + 2), 16) / 255, 1.8));
 }
 function beat() {
-  sinceBeat = 0; beats++; levels.beat = 1;
+  heard.sinceBeat = 0; beats++; levels.beat = 1;
   ripples.pop(); ripples.unshift(0);
   if (beats % 8 === 0) motion.side *= -1;
   motion.kick += motion.side * 0.55;
@@ -1524,13 +1458,8 @@ function noteSpeed() {
 }
 function direct(dt) {
   stage.time += dt;
-  // Compare the last two seconds with the last fifteen: a new part of the song stands out.
-  [levels.bass, (levels.mid + levels.high) / 2].forEach((v, i) => {
-    song.fast[i] += (v - song.fast[i]) * ease(0.5, dt);
-    song.slow[i] += (v - song.slow[i]) * ease(0.07, dt);
-  });
-  const shift = song.shift = Math.abs(song.fast[0] - song.slow[0]) + Math.abs(song.fast[1] - song.slow[1]);
-  const newPart = source && silence < 5 && stage.time > 14 && shift > 0.24;
+  const shift = Analysis.hearParts(song, levels.bass, (levels.mid + levels.high) / 2, dt);
+  const newPart = source && heard.silence < 5 && stage.time > 14 && shift > 0.24;
   if (cycling() && stage.iris >= 9 && stage.want === stage.now && (newPart && (taste() < 1 || stage.time > 28) || stage.time > (taste() > 0 ? 75 : 52 - 24 * mood.energy))) nextScene();
   stage.echo += ((SCENES[stage.now].echo || 0) - stage.echo) * ease(1.5, dt);
   // Build the other scenes quietly while this one plays.
@@ -1570,7 +1499,7 @@ function measure(t, ms) {
   if (t - mark < 5000) return;
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   infoEl.textContent = `${(count * 1000 / (t - mark)).toFixed(1)} frames/s, slowest ${worst.toFixed(0)} ms, ${late} of ${count} late (last 5 s)
-drawing ${canvas.width}x${canvas.height} (${Math.round(scale * 100)}%), ${beats} beats, ${SCENES[stage.now].name}${cycling() ? ' (cycling)' : ''}, sound: ${source ? source.kind + (silence > 5 ? ', silent' : '') : 'none'}
+drawing ${canvas.width}x${canvas.height} (${Math.round(scale * 100)}%), ${beats} beats, ${SCENES[stage.now].name}${cycling() ? ' (cycling)' : ''}, sound: ${source ? source.kind + (heard.silence > 5 ? ', silent' : '') : 'none'}
 bass ${levels.bass.toFixed(2)}  mids ${levels.mid.toFixed(2)}  highs ${levels.high.toFixed(2)}
 ${gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`;
   mark = t; count = worst = late = 0;
@@ -1672,7 +1601,7 @@ async function choose(kind, file) {
       begin(kind, () => { node.disconnect(); close(); }, `Playing ${file.name}`);
     } else {
       const md = navigator.mediaDevices;
-      if (!md) throw new Error('The browser only allows this on localhost or https. Open the page with start.cmd.');
+      if (!md) throw new Error('The browser only allows this on localhost or https. Start it as the README says.');
       const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
       if (kind === 'share' && !md.getDisplayMedia) throw new Error('This browser cannot share tab or computer sound. Try Chrome or Edge.');
       if (kind === 'share') say('Pick a tab or your whole screen, and turn on the “share audio” switch.');

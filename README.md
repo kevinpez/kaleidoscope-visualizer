@@ -1,44 +1,139 @@
 # Kaleidoscope
 
-A sound visualizer: mirrored stained glass that moves with music. One page, `index.html`, with no build step and no downloads.
+A sound visualizer for the browser: mirrored stained glass, and 21 other scenes, that move with music. It is one page with no build step, no libraries and no downloads; it works without a network.
 
-## Open it
+![The Glass scene: mirrored stained glass in red, yellow and blue](docs/screenshot.jpg)
 
-Double-click `start.cmd`. It serves the page to this computer only, at http://localhost:8137/, and opens it. Close its window to stop it.
+> **Moving and flashing patterns.** The picture moves all the time, pulses with the beat and changes color quickly. Beats are limited to three a second and the overall brightness is held near one level, but this has not been checked against any medical standard. If you are sensitive to flashing or moving patterns, or have photosensitive epilepsy, this may not be safe for you. Turning on "reduce motion" in your system settings slows the movement; it does not stop it.
 
-## Show it on the NUC
+## Run it
 
-A copy is in `~/Projects/kaleidoscope-visualizer` on `my-nuc`. It opens on top of whatever is on the screen, which keeps running underneath.
+You need a current Chrome, Edge or Firefox, and either [Node.js](https://nodejs.org) or [Python 3](https://www.python.org) to serve the page. Get the files with `git clone` or the green **Code** button, then:
 
-    ssh my-nuc Projects/kaleidoscope-visualizer/nuc.sh on       # silent demo
-    ssh my-nuc Projects/kaleidoscope-visualizer/nuc.sh listen   # moves with what the NUC plays
-    ssh my-nuc Projects/kaleidoscope-visualizer/nuc.sh loud     # demo you can hear
-    ssh my-nuc Projects/kaleidoscope-visualizer/nuc.sh off
+| System | Do this |
+| --- | --- |
+| Windows | Double-click `start.cmd` |
+| Mac | In Terminal, in this folder: `sh start.sh` |
+| Linux | In a terminal, in this folder: `sh start.sh` |
+| Any, with Node.js | `npm start` |
 
-After a change here, copy `index.html` and `nuc.sh` there again with `scp`.
+Each of these serves the folder to your own computer only, at http://localhost:8137/, and opens it. Close the window or press Ctrl+C to stop it.
 
-## Tone
+Opening `index.html` straight from the folder also shows the picture and plays the demo, but browsers only allow the microphone and shared sound on `localhost` or https.
 
-The Tone slider runs from soft and pale (left) to full color (right). On the NUC: `nuc.sh on tone=40`.
+## Choose a sound
+
+![The controls: four sound buttons, scenes, mirrors, colors and sliders](docs/controls.jpg)
+
+| Button | What it listens to |
+| --- | --- |
+| **Play demo sound** | A short piece of music the page makes itself, so you can see everything work |
+| **Microphone** | Your microphone. The browser asks first. Nothing is recorded or sent anywhere |
+| **Audio file…** | A music file from your computer. You can also drop one on the picture |
+| **Tab or computer sound** | What another browser tab, or the whole computer, is playing. Chrome or Edge only: pick the tab or screen and turn on the "share audio" switch in the browser's own dialog |
+
+To follow YouTube or a music site: play it in another tab, choose **Tab or computer sound**, and pick that tab.
+
+A click or a key opens the controls; a click on the picture closes them. They hide by themselves after a few seconds.
 
 ## Scenes
+
+![All 22 scenes on one sheet](docs/scenes.jpg)
 
 | Round | Scenes |
 | --- | --- |
 | Mirrors | Glass, Ink, Lace, Crystal |
 | Stars | Warp (star flight), Nebula (gas clouds), Galaxy (turning spiral), Sun (every note a flame from the rim) |
-| Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Prism (white light split into the pitches), Strings (classical and acoustic: bowed threads) |
-| Places | Hills (the last seconds as a landscape), Aurora (northern lights over a lake), Rain (every note a drop on dark water), Skyline (every note a house with lit windows), Fire (flames as high as their notes, over glowing coals), Lava (plates on the melt; bass opens the cracks), Smoke (jazz and blues: a lamp in a dark room), Neon (electronic: gates of light over a wet floor) |
+| Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Prism (white light split into the pitches), Strings (bowed threads) |
+| Places | Hills (the last seconds as a landscape), Aurora (northern lights over a lake), Rain (every note a drop on dark water), Skyline (every note a house with lit windows), Fire, Lava, Smoke (a lamp in a dark room), Neon (gates of light over a wet floor) |
 
-**Cycle** picks from Everything or one round. It changes when a new song or a new part of the song starts, or after 30 to 50 seconds.
+**Cycle** picks from Everything or one round. It changes when a new part of the song starts, or after 30 to 50 seconds. **Stay on** keeps one scene. **Like** keeps the scene on the screen longer each time; **Less** leaves it out of the round.
 
-The page listens for the mood of the music: how intense it is, how bright, and whether the key sounds major or minor. Calm music brings calm scenes, slow movement and soft changes; lively music the opposite. With **Colors: Mood** (M) the colors follow too. On the NUC it also knows the song's name, shows it for a moment, and prefers scenes that fit its words. `CHARACTER` and `FEELS` in `index.html` hold these choices.
+The page listens for the mood of the music: how intense it is, how bright, and whether the key sounds major or minor. Calm music brings calm scenes, slow movement and soft changes; lively music the opposite. With **Colors: Mood** the colors follow too. Or pick one of the five color sets yourself: Stained glass, Ember, Lagoon, Orchid, Moonstone.
 
- **Stay on** keeps one scene. **Like** (L) keeps the scene on the screen longer each time; **Less** (X) leaves it out of the round. On the NUC add a name, for example `nuc.sh on stars` or `nuc.sh on galaxy`.
+**Mirrors** sets the number of mirrors, 4 to 24. **Tone** runs from soft and pale to full color. **Sensitivity** makes the picture answer more or less strongly.
 
-To add one: write a `look()` in `index.html`, then add it to `SCENES`, `ROUND` and `CHARACTER`, and its name to `nuc.sh`.
+## Keys
 
-### Where the ideas come from
+| Key | Does |
+| --- | --- |
+| `F` | Full screen |
+| `S` | Next scene |
+| `C` | Next color set |
+| `M` | Colors follow the mood |
+| Up, Down | More or fewer mirrors |
+| `L`, `X` | Like, Less |
+| `I` | Speed readout |
+
+## What the sound does
+
+| Sound | Picture |
+| --- | --- |
+| Each pitch | Every piece, band or ring is tuned to one pitch and lights with it (low = first color of the set, high = last) |
+| Bass | The picture swells and the middle lights up; Crystal and Lace travel faster |
+| Mids | The picture tumbles and bends |
+| Highs | Glints, threads and beads |
+| Beats | A ripple travels outward and the mirrors turn |
+
+## What has been tried, and what has not
+
+Tried, on Windows 11 with Chrome 159 and its built-in graphics, on 2026-12-26:
+
+- The demo sound, an audio file (a WAV), mirrors, color sets and all 22 scenes: by the automated browser check and by hand-written checks in a headless Chrome.
+- The microphone button: only with Chrome's built-in **fake** microphone, which plays a test beep.
+- The sound analysis (pitches, bass/mids/highs, beats, silence, mood): 17 tests on made-up sound, on Windows; the same tests run on Linux and Mac on every push.
+- The server behind `npm start`, on Windows, without letting it open the browser.
+
+Not tried:
+
+- **A real microphone.**
+- **Sound from the whole computer**, and "Tab or computer sound" in general, since this version was put in its present shape. The browser's share dialog cannot be driven by a test.
+- **`start.cmd` since it was changed** to fall back to Node.js when Python is missing. The Python path in it is the one used all along.
+- **Mac and Linux by hand.** `start.sh` has only been checked for syntax. Safari has not been tried at all.
+- **Firefox**, apart from the TV setup below.
+- **The TV computer scripts** (`scripts/nuc.sh`, `scripts/ship.sh`) since the files were moved into folders. They ran daily in the earlier flat layout; the changed versions have only been checked for syntax.
+- Phones and tablets.
+- Whether the flashing limit meets any accessibility standard.
+
+Known limits, each pinned by a test:
+
+- One pure tone alone (a whistle, a test beep) is taken for silence after five seconds, and the picture goes back to its idle drift.
+- Loud steady hiss is now and then taken for a beat.
+
+## On a TV: a small Linux computer as a screen
+
+`scripts/nuc.sh` shows the page full screen on a Linux computer at a TV, on top of whatever is there, and can make it follow what that computer plays. It was written for an Intel NUC with KDE, PipeWire or PulseAudio, and Firefox from Flatpak; expect to adjust it for anything else. Copy this folder to the computer, then, there or over ssh:
+
+    scripts/nuc.sh on                     # silent demo
+    scripts/nuc.sh loud                   # demo you can hear
+    scripts/nuc.sh listen                 # moves with what the computer plays
+    scripts/nuc.sh youtube LINK sound=45  # plays a video or playlist under the picture and moves with it
+    scripts/nuc.sh off
+
+Add a scene or round (`galaxy`, `stars`), `tone=40`, or `info` for the speed readout. With `listen` and `youtube` the page also learns the song's name from the player, shows it for a moment, and prefers scenes that fit its words. The YouTube window uses its own Firefox profile, not signed in, so there can be ads.
+
+### Improving it while the music plays
+
+`live.html` shows the picture and moves to a new version without a break. From your own computer, with the TV computer's ssh name in `KALEIDOSCOPE_HOST` (or in a file `local.env`, which git ignores):
+
+1. Edit and commit.
+2. Run `scripts/ship.sh` (in Git Bash on Windows).
+
+It runs the tests and the browser check first. Then the screen loads the new version underneath the running one. Every scene must build and draw, and the sound must be running. Only then does the picture fade over, in the same scene and with the same settings. If anything fails, the old version stays and `ship.sh` prints why.
+
+`scripts/ship.sh back` returns to the version before, `list` shows what was sent, `speed` shows how fast each scene really runs on the screen, and `taste` shows what got Like or Less.
+
+## For developers
+
+    npm test           # the sound analysis, about 20 seconds
+    npm run check      # the real page in a headless browser, about a minute
+    npm run screenshots
+
+There is nothing to install: no packages. See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout and the rules, and [CHANGELOG.md](CHANGELOG.md) for what changed.
+
+The page keeps your settings (scene, colors, sliders, Like and Less) in the browser's own storage on your computer. It sends nothing anywhere.
+
+## Where the ideas come from
 
 - [MilkDrop preset guide](https://www.geisswerks.com/milkdrop/milkdrop_preset_authoring.html): sound wave plus a warped echo of the last picture (Waves)
 - [A star field shader](https://casual-effects.blogspot.com/2013/08/starfield-shader.html) and [layered star fields](https://godotshaders.com/shader/starfield-parallax-shader/): sheets of stars at different depths (Warp, Nebula)
@@ -46,47 +141,8 @@ To add one: write a `look()` in `index.html`, then add it to `SCENES`, `ROUND` a
 - [History of music visualization](https://en.wikipedia.org/wiki/Music_visualization): spectrum shapes and wave displays
 - [Three flashes or below](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html): the flashing limit used here
 
-The code is our own; no shader was copied.
+Two short pieces of shader code come from other people, both under the MIT license: a random number function by Dave Hoskins and the glass-edge method by Inigo Quilez. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Everything else was written for this project.
 
-## Improving it while the music plays
+## License
 
-The music runs in its own window, and `live.html` shows the picture. To send a change:
-
-1. Edit `index.html` and commit.
-2. Run `./ship.sh` in Git Bash.
-
-`check.mjs` first tries it on this computer. Then the screen loads the new version underneath the running one. Every scene must build and draw, and the sound must be running. Only then does the picture fade over, in the same scene and with the same settings. If anything fails, the old version stays and `ship.sh` prints why.
-
-`./ship.sh back` returns to the version before, `./ship.sh list` shows what was sent, `./ship.sh speed` shows how fast each scene really runs on the screen, and `./ship.sh taste` shows what got Like or Less.
-
-A change to `live.html` or `nuc.sh` itself needs `nuc.sh listen` once. That restarts the picture, not the music.
-
-## YouTube
-
-On the NUC: `nuc.sh youtube LINK sound=45` plays a video, playlist or live stream in a window under the picture and moves with it. `sound=` sets the NUC's own volume. `nuc.sh off` stops both. It has its own Firefox profile, not signed in, so there can be ads.
-
-On a computer: play YouTube in another tab, choose **Tab or computer sound**, pick that tab and tick the box to share its sound.
-
-A click or a key opens the controls; moving the mouse does not. A click on the picture closes them.
-
-## What the sound does
-
-| Sound | Picture |
-| --- | --- |
-| Each pitch | Every piece, band or ring is tuned to one pitch and lights with it (low = first palette color, high = last) |
-| Bass | The picture swells and the middle lights up; Crystal and Lace travel faster |
-| Mids | The picture tumbles and bends |
-| Highs | Glints, threads and beads |
-| Beats | A ripple travels outward and the mirrors turn |
-
-Overall brightness is held near one level and beats are limited to three a second, to avoid flashing.
-
-## Keys
-
-`F` full screen, `S` next scene, `C` next colors, up/down arrows for the number of mirrors, `I` speed readout. The controls hide after three seconds.
-
-## Notes
-
-- "Tab or computer sound" needs Chrome or Edge, with the "share audio" switch on in the browser's own dialog.
-- The microphone and shared sound need `localhost` or https.
-- The drawing size drops by itself on slow graphics.
+[MIT](LICENSE)

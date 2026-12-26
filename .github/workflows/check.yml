@@ -1,0 +1,37 @@
+name: check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  sound-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm test
+  page-in-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Scripts are valid
+        run: |
+          bash -n scripts/ship.sh
+          bash -n scripts/nuc.sh
+          sh -n start.sh
+          node --check scripts/serve.mjs
+          node --check scripts/screenshots.mjs
+      - name: Every scene draws and the demo sound is heard
+        run: npm run check

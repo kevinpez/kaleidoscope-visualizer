@@ -1,5 +1,5 @@
 #!/bin/bash
-# Show the kaleidoscope full screen on the NUC's display, on top of whatever is there.
+# Show the kaleidoscope full screen on a small Linux computer at a TV (written for an Intel NUC with KDE and Firefox from Flatpak), on top of whatever is there.
 #   nuc.sh on          moves with the built-in demo, no sound from the speakers
 #   nuc.sh loud        the same, with the demo audible
 #   nuc.sh listen      moves with whatever the NUC itself is playing
@@ -12,7 +12,8 @@
 set -eu
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
-HERE=$(dirname -- "$(realpath -- "$0")")
+ME=$(realpath -- "$0")
+HERE=$(dirname -- "$(dirname -- "$ME")")   # the project folder: this script is in its scripts folder
 APP=org.mozilla.firefox PORT=8137
 PROFILE="$HOME/.var/app/$APP/kaleidoscope-profile"
 MUSIC_PROFILE="$HOME/.var/app/$APP/kaleidoscope-music-profile" MUSIC=kaleidoscope-music.service KEEP=kaleidoscope-keep.service
@@ -126,7 +127,7 @@ systemd-run --user --quiet --collect --unit="$PAGE" \
   /usr/bin/python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$HERE"
 if [[ $query == play=mic* ]]; then
   systemctl --user stop "$KEEP" 2>/dev/null || true
-  systemd-run --user --quiet --collect --unit="$KEEP" "$HERE/nuc.sh" keep
+  systemd-run --user --quiet --collect --unit="$KEEP" "$ME" keep
 fi
 for _ in $(seq 25); do curl -sfo /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.2; done
 systemd-run --user --quiet --collect --unit="$SCREEN" \

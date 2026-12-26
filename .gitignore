@@ -1,2 +1,7 @@
 now.json
 now.new
+current.txt
+current.new
+releases/
+local.env
+node_modules/

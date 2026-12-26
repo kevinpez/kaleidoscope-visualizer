@@ -1,0 +1,15 @@
+{
+  "name": "kaleidoscope-visualizer",
+  "version": "0.2.0",
+  "description": "A sound visualizer for the browser: mirrored stained glass and 21 other scenes that move with music.",
+  "private": true,
+  "license": "MIT",
+  "repository": "github:kevinpez/kaleidoscope-visualizer",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test test/*.test.mjs",
+    "check": "node scripts/check.mjs",
+    "screenshots": "node scripts/screenshots.mjs"
+  }
+}
