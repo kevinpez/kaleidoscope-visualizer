@@ -1907,7 +1907,8 @@ if (wanted.scene) {
 if (!(settings.scene >= 0 && settings.scene <= SCENES.length) && !GROUPS[settings.scene - 101]) settings.scene = 0;
 // settings.scene: 0 = go round all scenes, 101.. = round one group, 1.. = stay on that scene.
 const pool = () => settings.scene === 0 ? ROUND : SCENES.filter(x => x.group === GROUPS[settings.scene - 101]).map(x => x.name);
-const cycling = () => settings.scene === 0 || settings.scene > 100;
+let shown = -1;                   // a scene asked for from outside (nuc.sh show NAME), until it is taken back
+const cycling = () => shown < 0 && (settings.scene === 0 || settings.scene > 100);
 const sceneNumber = name => SCENES.findIndex(x => x.name === name);
 let place = 0;                    // where we are in the round
 const firstScene = cycling() ? sceneNumber(pool()[0]) : settings.scene - 1;
@@ -1975,7 +1976,17 @@ async function readSong() {
     if (!first) { if (cycling() && stage.iris >= 9 && stage.time > 6) nextScene(); }
   } catch { /* no song name, no harm */ }
 }
-if (parent !== window) { readSong(); setInterval(readSong, 5000); }
+// nuc.sh show NAME writes a scene's name to show.txt: the screen goes there and stays, without changing what was chosen on it.
+let asked = '';
+async function readShow() {
+  try {
+    const r = await fetch('/show.txt', { cache: 'no-store' }), word = r.ok ? (await r.text()).trim().toLowerCase() : '';
+    if (word === asked) return;
+    asked = word; shown = SCENES.findIndex(x => x.name.toLowerCase() === word);
+    if (shown >= 0) stage.want = shown; else if (!cycling()) stage.want = settings.scene - 1;
+  } catch { /* no file, nothing asked */ }
+}
+if (parent !== window) { readSong(); setInterval(readSong, 5000); setInterval(readShow, 2000); }
 // On the screen, write each scene's real speed to the page server's log; ship.sh speed shows it.
 let speedMark = { frames: 0, at: 0, late: 0, worst: 0 };   // late: pictures that took over 25 ms; worst: the longest, in ms
 const note = path => { if (parent !== window && !held) fetch('/report/' + path).catch(() => {}); };

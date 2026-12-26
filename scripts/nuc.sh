@@ -7,6 +7,7 @@
 #   nuc.sh off         close it; the page underneath is still there
 #   nuc.sh status
 #   nuc.sh front      put the picture back in front of the other windows
+#   nuc.sh show NAME   go to one scene and stay there; nuc.sh show auto gives the choice back to the screen
 #   nuc.sh playing    what every player on this computer is playing
 #   nuc.sh pause | resume | next   the player that is sounding
 #   nuc.sh volume [0-100]
@@ -108,6 +109,8 @@ case "${1:-}" in
       [ -n "$now" ] && [ "$now" != "$before" ] && { echo "$now"; exit 0; }
     done
     echo "opened, but it did not start by itself: Firefox wants one click on the page, or leave to play sound for that site" >&2; exit 1;;
+  show) word=${2:-auto}; [[ $word =~ ^[A-Za-z]+$ ]] || { echo "show NAME, or show auto" >&2; exit 2; }
+    [ "$word" = auto ] && word=''; echo "$word" > "$HERE/show.txt"; echo "${word:-auto}"; exit 0;;
   status) running && echo showing || echo "not showing"; exit 0;;
   on) query='play=demo&volume=0';;
   loud) query='play=demo&volume=0.6';;
@@ -124,7 +127,7 @@ import json, sys, urllib.parse
 print(next(urllib.parse.quote(s["description"]) for s in json.load(sys.stdin) if s["name"] == sys.argv[1]))' "$source")
     query="play=mic&device=$name"
     prefs='user_pref("media.navigator.permission.disabled", true);';;
-  *) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 0;;
+  *) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 0;;
 esac
 for word in "${@:2}"; do
   case "$word" in
@@ -169,6 +172,7 @@ if [ -n "$link" ]; then
   [ "$(pactl list short sink-inputs | wc -l)" -gt "$before" ] || echo "YouTube has not started playing yet; it may be asking something in its window" >&2
 fi
 
+[ -f "$HERE/show.txt" ] || : > "$HERE/show.txt"
 systemd-run --user --quiet --collect --unit="$PAGE" \
   /usr/bin/python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$HERE"
 if [[ $query == play=mic* ]]; then

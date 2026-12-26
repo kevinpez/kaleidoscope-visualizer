@@ -6,3 +6,4 @@ releases/
 local.env
 node_modules/
 paused.txt
+show.txt
