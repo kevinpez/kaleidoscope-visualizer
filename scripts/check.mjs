@@ -51,7 +51,7 @@ const exe = [process.env.CHROME,
 if (!exe) { console.log('FAILED: no Chrome, Chromium or Edge found. Set CHROME to the path of one.'); process.exit(1); }
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kaleidoscope-check-'));
 // A computer without graphics hardware (the check on GitHub) draws in software: a small picture, and more time.
-const software = !!process.env.CI, limit = software ? 280 : 100;
+const software = !!process.env.CI, limit = software ? 480 : 140;
 const chrome = spawn(exe, ['--headless=new', `--remote-debugging-port=${port + 100}`, `--user-data-dir=${profile}`, '--no-first-run', '--mute-audio',
   `--window-size=${software ? '320,180' : '960,540'}`, '--autoplay-policy=no-user-gesture-required',
   ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : []),

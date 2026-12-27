@@ -153,8 +153,9 @@
   function newForm() {
     return { hopTime: 0, sum: new Float32Array(SHAPE + 1), count: 0, past: [], top: 0.1,
       usual: 0.06, differ: 0, quick: 0, limit: 0.2,   // how much this music usually changes, how much it changes now, and what counts as a new part
+      stray: 0, hit: 0, late: [],                           // the largest changes of the last minutes that came and went without a new part
       part: 1, made: 1, partTime: 0, print: new Float32Array(SHAPE + 1), prints: 0, parts: [],
-      wait: 0, big: false, sure: false, quiet: false, gaps: [], sinceBeat: 9, phrase: 0, long: 10, build: 0, event: 0, back: false, from: 1 };
+      wait: 0, big: false, sure: false, sharp: false, quiet: false, gaps: [], sinceBeat: 9, phrase: 0, long: 10, build: 0, event: 0, back: false, from: 1 };
   }
   function meanShape(past, from, to) {
     const out = new Float32Array(SHAPE + 1);
@@ -213,11 +214,21 @@
         form.quick = shapeGap(meanShape(past, n - QUICK, n), meanShape(past, Math.max(0, n - QUICK - FAR), n - QUICK));
         // What is usual is learned from the stretches without a change; a change itself must not raise the bar for the next one.
         form.usual += (Math.min(form.differ, form.limit) - form.usual) * (form.differ < form.limit ? 0.02 : 0.003);
-        form.limit = clamp(2.5 * form.usual, 0.15, 0.45);
-        small = form.quick > form.limit;
+        // On a stage nothing stands still: a solo, a horn riff or a shout is a change too, but it comes and goes over the
+        // same groove. A new part has to stand out from those. They are counted five seconds late, once it is
+        // clear that no part began, and forgotten over a few minutes.
+        form.late.push([form.differ, form.quick]);
+        if (form.late.length > 20) {
+          const [slow, fast] = form.late.shift(), fade = 1 - 0.0045 * HOP;
+          form.stray = Math.max(slow, form.stray * fade); form.hit = Math.max(fast, form.hit * fade);
+        }
+        const calmLimit = clamp(2.5 * form.usual, 0.15, 0.45);
+        form.limit = clamp(Math.max(calmLimit, 1.25 * form.stray), 0.15, 0.6);
+        small = form.quick > calmLimit;
         // Parts are at least sixteen seconds long. Only a very big change, like a drop after a build, may come sooner.
-        const big = form.quick > 3 * form.limit;
-        if (!form.wait && (form.partTime > 16 || big && form.partTime > 6) && (form.differ > form.limit || form.quick > 1.5 * form.limit)) { form.wait = 4; form.big = big; }
+        const big = form.quick > Math.max(3 * calmLimit, 1.8 * form.hit);
+        form.sharp = form.quick > Math.max(1.5 * calmLimit, 1.25 * form.hit);
+        if (!form.wait && (form.partTime > 16 || big && form.partTime > 6) && (form.differ > form.limit || form.sharp)) { form.wait = 4; form.big = big; }
       }
       // Sound after a silence is a new song or a new part.
       if (form.quiet && n >= 2) { form.quiet = false; if (form.partTime > 8) { form.wait = 3; form.big = form.sure = true; } }
@@ -225,7 +236,7 @@
       // is all new sound, which is what tells a part that returns from one never heard.
       // A second look: a shout or one loud hit is over by then, and no part begins.
       if (form.wait && --form.wait === 0 && n >= 2) {
-        const fresh = meanShape(past, n - 2, n), still = form.sure || form.differ > form.limit || form.quick > 1.5 * form.limit;
+        const fresh = meanShape(past, n - 2, n), still = form.sure || form.differ > form.limit || form.sharp;
         if (fresh[SHAPE] > 0.06 && still) newPart(form, fresh);
         form.sure = false;
       }
@@ -253,12 +264,12 @@
     }
     form.from = form.part; form.back = !!best;
     form.part = best ? best.id : ++form.made;
-    form.print.fill(0); form.prints = 0; form.partTime = 0; form.phrase = 0;
+    form.print.fill(0); form.prints = 0; form.partTime = 0; form.phrase = 0; form.late.length = 0;
     form.past.splice(0, form.past.length - QUICK);        // listen afresh: the old part must not be compared with again
     form.event = 2;
   }
   // A new song: forget the parts of the last one.
-  function resetForm(form) { form.parts.length = 0; form.part = ++form.made; form.print.fill(0); form.prints = 0; form.partTime = 0; }
+  function resetForm(form) { form.parts.length = 0; form.part = ++form.made; form.print.fill(0); form.prints = 0; form.partTime = 0; form.stray *= 0.6; form.hit *= 0.6; }
 
   return { clamp, ease, BANDS, BEAT_GAP, meanOf, track, hear, hearing, bandEdges, hearSilence, hearSpectrum, hearBeat, risingZero,
     newMood, MAJOR, MINOR, keyFit, hearNotes, feel, hearParts,

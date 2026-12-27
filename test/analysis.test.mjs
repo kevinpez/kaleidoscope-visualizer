@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { Analyser, RATE, HZ, sound, sine, saw, hiss, kicks, mix, play } from './helpers/analyser.mjs';
+import { listener } from './helpers/listener.mjs';
 const A = createRequire(import.meta.url)('../src/analysis.js');
 
 const loudest = spectrum => spectrum.indexOf(Math.max(...spectrum));
@@ -11,24 +12,6 @@ const note = n => 440 * 2 ** ((n - 69) / 12);         // Hz of a piano key: 69 i
 // A small band: a drum twice a second, a held A minor chord and a little hiss.
 const band = () => mix(kicks(2), hiss(0.08), saw(note(57), 0.12), saw(note(60), 0.12), saw(note(64), 0.12));
 const bandOf = hz => Array.from({ length: A.BANDS }, (_, i) => i).find(i => A.bandEdges(i)[1] >= hz);
-// Everything the page does with one picture's worth of sound.
-function listener(sens = 1) {
-  const state = A.hearing(), spectrum = new Float32Array(A.BANDS), ears = { bass: A.track(), mid: A.track(), high: A.track() };
-  const out = { state, spectrum, beats: [], levels: { bass: 0, mid: 0, high: 0 }, top: { bass: 0, mid: 0, high: 0 } };
-  out.each = (bins, dt, time) => {
-    state.sinceBeat += dt;
-    A.hearSilence(state, bins, HZ, dt);
-    const ranges = { bass: [35, 150], mid: [300, 2200], high: [5000, 13000] };
-    for (const k in ears) {
-      out.levels[k] = A.hear(ears[k], A.meanOf(bins, HZ, ...ranges[k]), dt, sens);
-      out.top[k] = Math.max(out.top[k], out.levels[k]);
-    }
-    A.hearSpectrum(spectrum, bins, HZ, state, dt, sens);
-    if (A.hearBeat(state, bins, HZ, dt, sens)) out.beats.push(time);
-  };
-  return out;
-}
-
 test('clamp and ease', () => {
   assert.equal(A.clamp(2), 1); assert.equal(A.clamp(-1), 0); assert.equal(A.clamp(5, 2, 9), 5);
   assert.equal(A.ease(3, 0), 0);
@@ -246,55 +229,4 @@ test('known limit: one pure tone alone is taken for silence', () => {
   const l = listener();
   play(sound(4, sine(440, 0.5)), l.each);
   assert.ok(l.state.silence > 3);
-});
-
-/* ---------- form: phrases and parts ---------- */
-// A verse: soft drum, low chord. A chorus: louder, an octave up, with cymbal hiss.
-const verse = mix(kicks(2, 0.5), saw(note(45), 0.10), saw(note(52), 0.08), hiss(0.02));
-const chorus = mix(kicks(2, 0.9), saw(note(57), 0.16), saw(note(69), 0.14), saw(note(76), 0.10), hiss(0.16));
-// Runs a song through the page's listening; returns the parts and phrase ends it noticed.
-function followForm(samples) {
-  const ear = listener(), form = A.newForm(), out = { parts: [], phrases: [], builds: [], form };
-  play(samples, (bins, dt, time) => {
-    const beatsBefore = ear.beats.length;
-    ear.each(bins, dt, time);
-    const event = A.hearForm(form, { heard: ear.state.silence < 3, loud: A.meanOf(bins, HZ, 60, 9000), spectrum: ear.spectrum, beat: ear.beats.length > beatsBefore }, dt);
-    if (event === 2) out.parts.push({ time, part: form.part, back: form.back, from: form.from });
-    if (event === 1) out.phrases.push(time);
-    out.builds.push(form.build);
-  });
-  return out;
-}
-
-test('hearForm: a new part is noticed within two and a half seconds, and a part that returns is known again', () => {
-  const at = t => (t < 20 ? verse : t < 40 ? chorus : t < 60 ? verse : chorus)(t);
-  const heard = followForm(sound(82, at));
-  assert.equal(heard.parts.length, 3, `parts at ${heard.parts.map(p => p.time.toFixed(1))}`);
-  [20, 40, 60].forEach((when, i) => {
-    const late = heard.parts[i].time - when;
-    assert.ok(late > 0 && late < 2.5, `the change at ${when} s was noticed ${late.toFixed(1)} s later`);
-  });
-  assert.equal(heard.parts[0].back, false);
-  assert.ok(heard.parts[1].back && heard.parts[1].part === heard.parts[0].from, 'the verse came back');
-  assert.ok(heard.parts[2].back && heard.parts[2].part === heard.parts[0].part, 'the chorus came back');
-});
-
-test('hearForm: calm music that stays the same is one part, and its phrases build and settle', () => {
-  // The same soft band for a minute, swelling a little as players do.
-  const heard = followForm(sound(60, t => (1 + 0.15 * Math.sin(t * 0.9)) * verse(t)));
-  assert.equal(heard.parts.length, 0, `no new part, but heard ${heard.parts.map(p => p.time.toFixed(1))}`);
-  assert.ok(heard.phrases.length >= 4 && heard.phrases.length <= 9, `${heard.phrases.length} phrases in a minute`);
-  // A drum twice a second: a phrase is sixteen beats, eight seconds.
-  assert.ok(Math.abs(heard.form.long - 8) < 0.5, `phrase length ${heard.form.long}`);
-  for (const end of heard.phrases.slice(1)) {
-    const before = heard.builds[Math.round(end * 60) - 3], after = heard.builds[Math.round((end + 1.5) * 60)];
-    assert.ok(before > 0.8, `built up to ${before.toFixed(2)} before ${end.toFixed(1)} s`);
-    if (after !== undefined) assert.ok(after < 0.3, `settled to ${after.toFixed(2)} after ${end.toFixed(1)} s`);
-  }
-});
-
-test('hearForm: silence ends the phrase and starts no part', () => {
-  const heard = followForm(sound(30, t => t < 12 ? verse(t) : 0));
-  assert.equal(heard.parts.length, 0);
-  assert.ok(heard.builds.at(-1) < 0.05);
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 - in progress
+
+- Fewer needless scene changes on busy live music. A solo, a riff or a shout that comes and goes over one groove no longer counts as a new part: the page learns how much this music strays without a new part beginning, and a change has to stand out from that. On seven made-up songs with known parts, false changes fell from 21 to 3, and the same real ones were found, as fast as before. The very first solo of a song can still be mistaken for a new part.
+
 ## 0.5.0 - 2026-12-26
 
 - The picture follows longer shapes in the music. A phrase builds and settles; a new part of the song (a chorus, a drop) changes the scene right there instead of on a timer; a part that returns brings its scene and colors back. Calm music keeps a scene longer, and a scene no longer changes in the middle of a phrase.

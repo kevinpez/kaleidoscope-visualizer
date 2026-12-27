@@ -51,7 +51,7 @@ A click or a key opens the controls; a click on the picture closes them. They hi
 
 The page listens for the mood of the music: how intense it is, how bright, and whether the key sounds major or minor. Calm music brings calm scenes, slow movement and soft changes; lively music the opposite. With **Colors: Mood** the colors follow too.
 
-It follows the music at three sizes. **Beats** leave a mark. A **phrase**, a few bars long, builds: the picture moves faster and glows more, and settles when the phrase ends; colors and the kind of beat mark change there, not in the middle. A new **part** of the song, like a chorus or a drop, changes the scene right then, and when a part comes back its scene and colors come back with it. The page listens live and cannot look ahead: on recordings of real music it noticed a drop half a second to two and a half seconds after it landed, and a gentler change after 2 to 4 seconds (6 when the part before was shorter than 16 seconds). Or pick one of the five color sets yourself: Stained glass, Ember, Lagoon, Orchid, Moonstone.
+It follows the music at three sizes. **Beats** leave a mark. A **phrase**, a few bars long, builds: the picture moves faster and glows more, and settles when the phrase ends; colors and the kind of beat mark change there, not in the middle. A new **part** of the song, like a chorus or a drop, changes the scene right then, and when a part comes back its scene and colors come back with it. The page listens live and cannot look ahead: on recordings of real music it noticed a drop half a second to two and a half seconds after it landed, and a gentler change after 2 to 4 seconds (6 when the part before was shorter than 16 seconds). In busy live music, where solos and riffs come and go all the time, it only changes for something that stands out from them, so there it can also miss a gentle change; the scene then changes at the end of a phrase after about a minute. Or pick one of the five color sets yourself: Stained glass, Ember, Lagoon, Orchid, Moonstone.
 
 **Mirrors** sets the number of mirrors, 4 to 24. **Tone** runs from soft and pale to full color. **Sensitivity** makes the picture answer more or less strongly.
 
@@ -83,7 +83,7 @@ Tried, on Windows 11 with Chrome 159 and its built-in graphics, on 2026-12-26:
 
 - The demo sound, an audio file (a WAV), mirrors, color sets and all 34 scenes: by the automated browser check and by hand-written checks in a headless Chrome.
 - The microphone button: only with Chrome's built-in **fake** microphone, which plays a test beep.
-- The sound analysis (pitches, bass/mids/highs, beats, silence, mood, phrases and parts): 20 tests on made-up sound, on Windows; the same tests run on Linux and Mac on every push.
+- The sound analysis (pitches, bass/mids/highs, beats, silence, mood, phrases and parts): 22 tests on made-up sound, on Windows; the same tests run on Linux and Mac on every push.
 - The server behind `npm start`, on Windows, without letting it open the browser.
 
 Not tried:
