@@ -154,6 +154,8 @@ uniform sampler2D uHist;        // the last 48 spectra, one per row
 uniform vec2 uHistAt;           // newest row, and how far the next one has come
 uniform vec4 uPlate;            // two vibration patterns of the plate
 uniform float uPlateMix;
+uniform vec4 uFeel;             // energy 0 to 1, bright sound 0 to 1, minor 0 to 1, and how far the phrase has built up
+uniform sampler2D uNoise;       // 256 x 256 random numbers; the second channel is the first one moved by (37, 17)
 const float PI = 3.14159265, TAU = 6.2831853;
 
 // hash22 from "Hash without Sine" by Dave Hoskins, MIT license: see THIRD-PARTY-NOTICES.md
@@ -1588,6 +1590,128 @@ vec3 look(vec2 p, float r, float a, float px) {
   return col * (1.04 - .10 * min(r * r, 3.));
 }`;
 
+// ---- scenes with real depth: rays are followed into a space ----
+const SPACE = `
+float n2(vec2 x) {
+  vec2 i = floor(x), f = fract(x);
+  return textureLod(uNoise, (i + f * f * (3. - 2. * f) + .5) / 256., 0.).r;
+}
+float n3(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3. - 2. * f);
+  vec2 v = textureLod(uNoise, (i.xy + vec2(37., 17.) * i.z + f.xy + .5) / 256., 0.).rg;
+  return mix(v.x, v.y, f.z);
+}
+float cloud2(vec2 x) { return .53 * n2(x) + .27 * n2(x * 2.03 + 7.1) + .13 * n2(x * 4.1 + 3.7) + .07 * n2(x * 8.3 + 1.3); }
+float heard(float at) { return texture(uSpec, vec2(clamp(at, .01, .99), .5)).r; }
+// Light as it is, to a film's answer to it, to what the last pass will turn back into the same thing on the screen.
+vec3 film(vec3 c) {
+  c = max(c, 0.);
+  c = (c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14);
+  c = pow(clamp(c, 0., .985), vec3(1.35 / 2.2));
+  return -log(1. - c) / 1.7;
+}
+`;
+
+// Ocean: a long swell at dusk. The rays that fan out from the low sun are the pitches; bass rolls in as waves.
+const OCEAN = SPACE + `
+const int WAVES = 5, RIPPLES = 13;
+// Height of the water: sines sharpened at the crest, each layer pushed along by the one before.
+float sea(vec2 x, int layers, float calm) {
+  float f = .55, a = 1., sum = 0., all = 0., go = uTime * .85, turn = .4;
+  for (int i = 0; i < layers; i++) {
+    vec2 d = vec2(sin(turn), cos(turn));
+    float v = dot(d, x) * f + go * sqrt(f) * 1.75, w = exp(sin(v) - 1.);
+    x -= d * w * cos(v) * a * .42;
+    sum += w * a; all += a;
+    if (i > 4) a *= calm;
+    a *= .80; f *= 1.22; turn += 1.9 + .37 * float(i);
+  }
+  return sum / all;
+}
+vec3 SUN = vec3(0.);
+vec3 sky(vec3 d, bool mirror) {
+  float up = max(d.y, 0.), cool = uFeel.z;
+  float near = max(dot(d, SUN), 0.);
+  vec3 low = mix(vec3(1.25, .50, .16), vec3(.95, .38, .34), cool), high = mix(vec3(.06, .11, .25), vec3(.035, .07, .20), cool);
+  vec3 col = mix(low, mix(vec3(.42, .26, .30), pal(.8) * .5, .25), smoothstep(0., .16, up));
+  col = mix(col, high, smoothstep(.05, .55, up));
+  col *= .22 + .30 * pow(near, 4.);
+  col += vec3(1.3, .55, .20) * (.24 * pow(near, 20.) + .40 * pow(near, 190.));
+  // Rays from the sun, one for each pitch, seen where thin high cloud catches them.
+  vec2 s = vec2(d.x - SUN.x, d.y - SUN.y + .015);
+  float fan = atan(s.x, max(s.y, .0001)) / PI + .5, far = length(s);
+  float level = heard(fan * .92 + .04);
+  // Clouds: long banks seen edge on, lit from below.
+  vec2 c = d.xz / (up + .13) * vec2(.55, 1.05) + vec2(uTime * .006, uTime * .004);
+  float n = cloud2(c), m = cloud2(c + SUN.xz * .16 + vec2(.05, .1));
+  float bank = smoothstep(.46, .74, n) * smoothstep(.0, .05, up);
+  float lit = clamp((n - m) * 3.2 + .45, 0., 1.);
+  vec3 cloudy = mix(vec3(.10, .085, .12), mix(vec3(1.35, .52, .20), vec3(1.1, .36, .32), cool), lit * (.35 + .65 * near));
+  col = mix(col, cloudy * (.55 + .5 * near), bank * .85);
+  col += (vec3(1.15, .62, .30) * .75 + pal(fan) * .55) * level * level * (.05 + .42 * n) * exp(-far * 1.3) * smoothstep(.0, .05, up) * (mirror ? .7 : 1.);
+  if (!mirror) {
+    float disc = smoothstep(.0375, .0350, length(vec2(d.x - SUN.x, (d.y - SUN.y) * 1.06)));
+    col = mix(col, vec3(5.5, 2.6, .9) * (.8 + .5 * smoothstep(-.02, .04, d.y - SUN.y + .01)), disc * (1. - .8 * bank));
+  }
+  return col;
+}
+vec3 look(vec2 p, float r, float a, float px) {
+  SUN = normalize(vec3(.16 + .03 * sin(uMorph * .02), .058, 1.));
+  float tall = .62 + .55 * uFeel.x + .30 * uFeel.w;
+  // The camera rides the swell a little.
+  vec3 eye = vec3(uTime * .10, 1.62 * tall + .18 * sin(uTime * .55) + .10, uTime * .35 + uTravel * 1.2);
+  vec3 d = normalize(vec3(p.x, p.y - .10 + .012 * sin(uTime * .43), 1.75));
+  d.xy = rot(.012 * sin(uTime * .37)) * d.xy;
+  if (d.y >= -.0015) return film(sky(d, false) * .92);
+  // From the plane above all crests down to the one below all troughs.
+  float t0 = (eye.y - tall) / -d.y, t1 = eye.y / -d.y, t = t0, h = 0.;
+  t1 = min(t1, 220.); t = min(t, 200.);
+  for (int i = 0; i < 16; i++) {
+    vec3 q = eye + d * t;
+    h = q.y - sea(q.xz * .55, WAVES, 1.) * tall;
+    if (h < .004 * t || t > t1) break;
+    t += h * .85 / max(-d.y, .055);
+  }
+  vec3 q = eye + d * min(t, t1);
+  // The slope, in finer and finer ripples close by.
+  float e = max(.012, .0022 * t), calm = mix(1.03, .80, smoothstep(3., 40., t));
+  int fine = t < 45. ? RIPPLES : 8;
+  float h0 = sea(q.xz * .55, fine, calm), hx = sea((q.xz + vec2(e, 0.)) * .55, fine, calm), hz = sea((q.xz + vec2(0., e)) * .55, fine, calm);
+  vec3 n = normalize(vec3((h0 - hx) * tall, e, (h0 - hz) * tall));
+  // Wind on the surface: small ripples in three sizes that cross each other, gone where they are finer than a point.
+  for (float i = 0.; i < 4.; i++) {
+    float size = 3.1 * pow(2.1, i), show = smoothstep(.45, .12, size * t * px * .6 / max(-d.y, .06) * .22);
+    if (show <= 0.) break;
+    vec2 k = rot(.7 + i * 1.9) * q.xz * size * vec2(1., .55) + uTime * vec2(.8, 1.1) * (1. + .5 * i), w = vec2(.35, 0.);
+    float b = n2(k);
+    n.xz += rot(-.7 - i * 1.9) * vec2(b - n2(k + w), (b - n2(k + w.yx)) * .55) * (.30 - .03 * i) * show;
+  }
+  n = normalize(mix(n, vec3(0., 1., 0.), .78 * smoothstep(4., 120., t)));
+  // A beat comes in from the horizon as a brighter line of swell.
+  vec4 line = exp(-pow((t - 34. * exp(-uRipples * 1.35)) / (.25 * t + .3), vec4(2.))) * exp(-uRipples * .8) * smoothstep(0., .1, uRipples);
+  float beat = dot(line, vec4(1.));
+  float f = .02 + .98 * pow(1. - max(dot(n, -d), 0.), 5.);
+  f = min(f, .75);
+  vec3 m = reflect(d, n); m.y = abs(m.y) + .015;
+  vec3 col = sky(normalize(m), true) * f * 1.05;
+  // Light that comes through the thin top of a wave.
+  float back = pow(max(dot(d, SUN), 0.), 3.), crest = smoothstep(.42, .95, h0);
+  vec3 deep = mix(vec3(.010, .035, .050), pal(.75) * .06, .25);
+  col += deep * (.55 + .45 * n.y) + mix(vec3(.03, .19, .16), pal(.6) * .25, .3) * crest * crest * (.18 + .75 * back) * (1. + .5 * uMid);
+  // The road of light on the water, broken into sparks; highs make them flash one by one.
+  vec3 H = normalize(SUN - d);
+  float spec = max(dot(n, H), 0.), rough = mix(260., 70., smoothstep(2., 60., t));
+  col += vec3(2.6, 1.15, .42) * pow(spec, rough) * (1.3 + 1.6 * beat) + vec3(3.4, 2.0, 1.1) * pow(spec, 900.) * (.4 + 4. * uHigh);
+  col *= 1. + .28 * beat;
+  // Foam where crests break.
+  float froth = smoothstep(.70, .98, h0 + .22 * (cloud2(q.xz * 2.2) - .5)) * smoothstep(.42, .72, cloud2(q.xz * 5.5 + uTime * .15)) * (.25 + .75 * uFeel.x);
+  col = mix(col, vec3(.55, .36, .30) * (.5 + .6 * back), froth * .55 * exp(-t * .03));
+  // Haze toward the horizon.
+  col = mix(col, sky(normalize(vec3(d.x, .012, d.z)), true), 1. - exp(-pow(t / 95., 1.6)));
+  return film(col * .92);
+}`;
+
 // echo: how much of the picture stays behind and is carried outward.
 const SCENES = [
   { name: 'Glass', group: 'Mirrors', code: GLASS + MIRRORS },
@@ -1624,12 +1748,153 @@ const SCENES = [
   { name: 'Quilt', group: 'Classics', code: QUILT + PLACE },
   { name: 'Liquid', group: 'Classics', code: LIQUID + OPEN },
   { name: 'Dunes', group: 'Places', code: DUNES + PLACE },
-  { name: 'Window', group: 'Places', code: WINDOW + PLACE },
+  { name: 'Window', group: 'Places', code: WINDOW + PLACE, real: 1 },
+  // size: the share of the full size a heavy scene is drawn at.
+  { name: 'Ocean', group: 'Places', code: OCEAN + PLACE, real: 1, size: .7 },
 ];
 const GROUPS = ['Mirrors', 'Stars', 'Classics', 'Places'];
 // The full round never shows two scenes of one group in a row.
 const ROUND = ['Glass', 'Warp', 'Prism', 'Lace', 'Galaxy', 'Tunnel', 'Ink', 'Aurora', 'Waves', 'Crystal', 'Nebula', 'Spectrum',
-  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi', 'Quilt', 'Meadow', 'Crystal', 'Wires', 'Liquid', 'Dunes', 'Quilt', 'Window'];
+  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi', 'Quilt', 'Meadow', 'Crystal', 'Wires', 'Liquid', 'Dunes', 'Quilt', 'Window', 'Ocean'];
+
+// Between scenes: both are drawn whole, and one is turned into the other. Kinds 0 to 4 are the simple edges in START;
+// these start at 5, and each has its moment in the music: see DISSOLVES.
+const MIX = `#version 300 es
+precision highp float;
+out vec4 outColor;
+uniform vec2 uRes, uPart, uSeed;
+uniform sampler2D uOld, uNew, uGate;   // uGate: how far each pitch has opened its column
+uniform float uT, uKind;
+const float PI = 3.14159265, TAU = 6.2831853;
+vec2 hash2(vec2 p) {                   // Dave Hoskins, MIT license: see THIRD-PARTY-NOTICES.md
+  vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.xx + q.yz) * q.zy);
+}
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+float noise(vec2 x) {
+  vec2 i = floor(x), f = fract(x);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(hash2(i).x, hash2(i + vec2(1., 0.)).x, f.x), mix(hash2(i + vec2(0., 1.)).x, hash2(i + 1.).x, f.x), f.y);
+}
+float fbm(vec2 x) {
+  float v = 0., k = .5;
+  for (int i = 0; i < 4; i++) { v += k * noise(x); x = mat2(1.6, 1.2, -1.2, 1.6) * x + 3.1; k *= .5; }
+  return v / .9375;
+}
+float lum(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
+// p: -1 to 1 along the short side. What lies outside the picture is its mirror image.
+vec2 at(vec2 p) {
+  vec2 uv = p * min(uRes.x, uRes.y) / uRes * .5 + .5;
+  uv = abs(mod(uv + 1., 2.) - 1.);
+  return min(uv * uPart, uPart - .5 / vec2(textureSize(uOld, 0)));
+}
+vec3 A(vec2 p) { return texture(uOld, at(p)).rgb; }
+vec3 B(vec2 p) { return texture(uNew, at(p)).rgb; }
+float edge(float when, float soft) { float t = uT * (1. + 2. * soft) - soft; return smoothstep(when - soft, when + soft, t); }
+// A lens out of focus: points of light become discs.
+vec3 lens(bool old, vec2 p, float size, float turn) {
+  if (size < .002) return old ? A(p) : B(p);
+  vec3 sum = vec3(0.); float all = 0.;
+  for (float i = 0.; i < 34.; i++) {
+    float a = i * 2.3999632 + turn;
+    vec2 q = p + size * sqrt((i + .5) / 34.) * vec2(cos(a), sin(a));
+    vec3 c = old ? A(q) : B(q);
+    float w = 1. + 5. * lum(c) * lum(c);
+    sum += c * w; all += w;
+  }
+  return sum / all;
+}
+void main() {
+  vec2 p = (gl_FragCoord.xy * 2. - uRes) / min(uRes.x, uRes.y);
+  float r = length(p), a = atan(p.y, p.x), t = uT, arc = sin(PI * t), grain = hash2(gl_FragCoord.xy).x * TAU;
+  vec2 dir = p / max(r, 1e-4);
+  vec3 col;
+  if (uKind < 5.5) {                                    // Melt: the dark parts go first, the lights stay longest
+    vec3 old = A(p * (1. - .05 * t));
+    float when = clamp(.72 * smoothstep(.0, .9, sqrt(lum(old))) + .34 * fbm(p * 2.2 + uSeed), 0., 1.), m = edge(when, .16);
+    col = mix(old * (1. + .5 * m), B(p * (1.05 - .05 * t)), m);
+  } else if (uKind < 6.5) {                             // Smoke: both pictures are carried off and drawn in by one slow current
+    vec2 x = p * .9 + uSeed;
+    vec2 flow = vec2(fbm(x + vec2(0., .35 * t)), fbm(x + vec2(5.2, 1.3 - .35 * t))) - .5;
+    flow = vec2(fbm(x + flow * 2.6 + 1.7), fbm(x + flow * 2.6 + 9.2)) - .5;
+    float m = edge(clamp(.5 + 1.5 * flow.x + .5 * flow.y, 0., 1.), .34);
+    col = mix(A(p + flow * 1.1 * t * t), B(p - flow * 1.1 * (1. - t) * (1. - t)), m);
+  } else if (uKind < 7.5) {                             // Dive: through the old picture into the new one behind it
+    float go = t * t * (3. - 2. * t);
+    vec3 old = vec3(0.), new_ = vec3(0.);
+    for (float i = 0.; i < 12.; i++) {
+      float k = (i + grain / TAU) / 12.;
+      old += A(p / (1. + 3.2 * go * go + 1.3 * go * k)); new_ += B(p * (1. + 1.6 * pow(1. - go, 2.) * (1. + .5 * k)));
+    }
+    float m = smoothstep(.0, .55, go * 3.1 - r - .25 + .12 * noise(vec2(a * 3., 4.) + uSeed));
+    col = mix(old, new_, m) / 12.;
+  } else if (uKind < 8.5) {                             // Focus: the old picture blurs into discs of light, and they sharpen into the new one
+    float far = .16 * smoothstep(0., .52, t), near = .16 * (1. - smoothstep(.46, 1., t));
+    float m = smoothstep(.34, .66, t);
+    col = vec3(0.);
+    if (m < 1.) col += (1. - m) * lens(true, p * (1. - .06 * t), far, grain);
+    if (m > 0.) col += m * lens(false, p * (1.06 - .06 * t), near, grain);
+  } else if (uKind < 9.5) {                             // Split: the colors part, cross one after the other and meet again
+    vec2 way = vec2(cos(uSeed.x), sin(uSeed.x));
+    float line = dot(p, way) / 2.1 * .5 + .5 + .06 * sin(dot(p, way.yx * vec2(-1., 1.)) * 5. + uSeed.y);
+    for (int i = 0; i < 3; i++) {
+      float late = float(i) * .07, k = clamp((t * 1.2 - late) / 1.06, 0., 1.);
+      vec2 off = way * (float(i) - 1.) * .055 * arc;
+      float m = smoothstep(line - .22, line + .22, k * 1.44 - .22);
+      col[i] = mix(A(p + off + way * .3 * k * k)[i], B(p + off - way * .3 * (1. - k) * (1. - k))[i], m);
+    }
+  } else if (uKind < 10.5) {                            // Shatter: the old picture is a pane of glass
+    col = B(p * (1. + .10 * pow(1. - t, 2.)));
+    const float N = 3.2;
+    vec2 g = p * N + uSeed, id = floor(g);
+    float shade = 0.;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+      vec2 c = id + vec2(i, j), h = hash2(c), mid = c + .15 + .7 * h;
+      vec2 home = (mid - uSeed) / N;
+      float k = clamp((t * 1.75 - .42 * length(home) - .16 * h.y) / .75, 0., 1.);
+      // Turn the point back to where it was on the unbroken pane.
+      vec2 v = g - mid - vec2(.25 * (h.x - .5), -.55) * k * k;
+      float size = max(1. - k * k * .96, .001);
+      v = rot(-(h.x - .5) * 3.4 * k * k) * v / size;
+      vec2 tip = vec2(cos(TAU * h.y), sin(TAU * h.y));
+      v += tip * dot(v, tip) * (1. / max(cos(k * 1.45), .05) - 1.);
+      if (dot(v, v) > 2.) continue;
+      vec2 at_ = mid + v;
+      float near = 9., next = 9.; vec2 own = vec2(0.), base = floor(at_);
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        vec2 cc = base + vec2(x, y), q = cc + .15 + .7 * hash2(cc) - at_;
+        float d = dot(q, q);
+        if (d < near) { next = near; near = d; own = cc; } else next = min(next, d);
+      }
+      if (own != c) continue;
+      float rim = sqrt(next) - sqrt(near);
+      vec3 glass = A((at_ - uSeed) / N) * (1. + .9 * k * dot(tip, vec2(.5, .8)));
+      glass += (.10 + .5 * lum(glass)) * smoothstep(.09, .02, rim) * smoothstep(0., .12, k);
+      col = mix(col, glass, smoothstep(0., .03, rim + .03 * step(k, .001)) * (1. - smoothstep(.75, 1., k)));
+    }
+  } else if (uKind < 11.5) {                            // Ring: a stone falls into the picture, and the new one is inside the wave
+    float R = t * (length(uRes) / min(uRes.x, uRes.y) + .45), d = r - R;
+    float swell = (sin(d * 26.) * exp(-d * d * 22.) + .4 * sin((d + .3) * 34.) * exp(-pow(d + .3, 2.) * 40.)) * (1. - .55 * t);
+    vec2 q = p - dir * swell * .085;
+    float m = smoothstep(.05, -.05, d);
+    col = mix(A(q), B(q), m) * (1. + .55 * swell);
+  } else if (uKind < 12.5) {                            // Fold: the mirrors close over the old picture and open on the new one
+    float w = PI / 5., k = smoothstep(0., .42, t) * smoothstep(1., .58, t);
+    float turn = (t - .5) * 1.5, b = abs(mod(a + turn, 2. * w) - w);
+    vec2 fold = (r * (1. - .35 * k)) * vec2(cos(b), sin(b));
+    vec2 q = mix(p, fold, k);
+    col = mix(A(q), B(q), smoothstep(.40, .60, t + .12 * (cos(a * 10. + turn * 10.) * exp(-r))));
+  } else {                                              // Columns: each pitch opens its own, as loud as it sounds
+    float n = 48., x = gl_FragCoord.x / uRes.x * n, i = floor(x), f = abs(fract(x) - .5);
+    float g = texture(uGate, vec2((i + .5) / n, .5)).r * 1.12, y = gl_FragCoord.y / uRes.y;
+    float m = smoothstep(.012, -.012, y - g) ;
+    vec3 new_ = B(p + vec2(0., .10 * (1. - smoothstep(0., .4, g - y))));
+    col = mix(A(p), new_ * (.55 + .45 * smoothstep(.5, .40, f) + .45 * smoothstep(.85, 1.08, g)), m);
+    col += new_ * exp(-abs(y - g) * 42.) * smoothstep(1.1, .9, g) * smoothstep(0., .08, g) * 1.1;
+  }
+  outColor = vec4(min(max(col, 0.), vec3(4.)), 1.);
+}`;
 
 // Pass 2: soft light trails that float outward. This also smooths sudden changes.
 const TRAIL = `#version 300 es
@@ -1658,6 +1923,7 @@ uniform float uEcho;
 uniform vec2 uPart;
 uniform float uTone;            // 1 = full color, 0 = pale and gentle
 uniform float uBuild;           // 0 to 1 through a musical phrase
+uniform float uReal;            // 1 for a lifelike scene: it keeps its own light and color, as a photo does
 vec3 blur(vec2 uv, float lod) {
   vec2 o = .5 * exp2(lod) / uTex;
   return .25 * (textureLod(uTrail, uv + o, lod).rgb + textureLod(uTrail, uv - o, lod).rgb
@@ -1669,10 +1935,10 @@ void main() {
   col += (.75 + .7 * uBuild) * (.08 * blur(uv, 1.) + .09 * blur(uv, 3.) + .07 * blur(uv, 4.5));
   // Overall brightness is held near one level, so loud moments do not flash the screen.
   float mean = dot(textureLod(uTrail, vec2(.5), 12.).rgb, vec3(.2126, .7152, .0722));
-  col *= clamp(.46 / (mean + .10), .6, 2.4);
+  col *= mix(clamp(.46 / (mean + .10), .6, 2.4), clamp(.46 / (mean + .10), .6, 1.15), uReal);
   col = 1. - exp(-1.7 * col);
   float grey = dot(col, vec3(.2126, .7152, .0722));
-  col = max(mix(vec3(grey), col, 1.16 + .30 * uBuild), 0.);
+  col = max(mix(vec3(grey), col, mix(1.16 + .30 * uBuild, 1. + .10 * uBuild, uReal)), 0.);
   vec2 p = (gl_FragCoord.xy * 2. - uRes) / max(uRes.x, uRes.y);
   col *= 1. - .38 * smoothstep(.45, 1.35, length(p));
   float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
@@ -1686,7 +1952,7 @@ void main() {
 
 /* ---------- picture: WebGL ---------- */
 const canvas = $('view');
-let gl, progs, vao, specTex, waveTex, histTex, parallel, scene, trails, deep, scale = 1;
+let gl, progs, vao, specTex, waveTex, histTex, gateTex, noiseTex, parallel, scene, pair, trails, deep, scale = 1;
 
 // Start building a program; finish() waits for it and reports errors.
 function build(frag) {
@@ -1729,6 +1995,22 @@ function dataTexture(w, h) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
   return tex;
 }
+// Random numbers that repeat every 256 points: for the scenes with real depth, a texture is much cheaper than hash2.
+function noiseTexture() {
+  const n = 256, v = new Uint8Array(n * n), bytes = new Uint8Array(n * n * 4);
+  let seed = 20261;
+  const next = () => (seed = (seed * 16807) % 2147483647) >> 7 & 255;
+  for (let i = 0; i < v.length; i++) v[i] = next();
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
+    bytes.set([v[y * n + x], v[(y + 17) % n * n + (x + 37) % n], next(), next()], (y * n + x) * 4);
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, n, n);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+  for (const k of ['MIN_FILTER', 'MAG_FILTER']) gl.texParameteri(gl.TEXTURE_2D, gl['TEXTURE_' + k], gl.LINEAR);
+  for (const k of ['S', 'T']) gl.texParameteri(gl.TEXTURE_2D, gl['TEXTURE_WRAP_' + k], gl.REPEAT);
+  return tex;
+}
 function target(w, h, mips) {
   const tex = gl.createTexture(), fbo = gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -1747,12 +2029,12 @@ function setup() {
   if (!gl) throw new Error('WebGL 2 is not available in this browser.');
   deep = !!gl.getExtension('EXT_color_buffer_float');
   parallel = gl.getExtension('KHR_parallel_shader_compile');
-  progs = { scenes: [], trail: program(TRAIL), finish: program(FINISH) };
+  progs = { scenes: [], mix: program(MIX), trail: program(TRAIL), finish: program(FINISH) };
   for (const i of [stage.now, stage.old]) progs.scenes[i] ??= program(SHARED + SCENES[i].code);
   vao = gl.createVertexArray();
-  specTex = dataTexture(BANDS, 1); waveTex = dataTexture(WAVE, 1); histTex = dataTexture(BANDS, ROWS);
+  specTex = dataTexture(BANDS, 1); waveTex = dataTexture(WAVE, 1); histTex = dataTexture(BANDS, ROWS); gateTex = dataTexture(BANDS, 1); noiseTex = noiseTexture();
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  scene = trails = null;
+  scene = trails = null; pair = [];
 }
 function resize() {
   const ratio = Math.min(devicePixelRatio || 1, 2);
@@ -1762,8 +2044,8 @@ function resize() {
   const h = Math.max(2, Math.round(innerHeight * ratio * cap * scale));
   if (scene && canvas.width === w && canvas.height === h) return;
   canvas.width = w; canvas.height = h;
-  if (scene) for (const t of [scene, ...trails]) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fbo); }
-  scene = target(w, h, false);
+  if (scene) for (const t of [scene, ...pair, ...trails]) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fbo); }
+  scene = target(w, h, false); pair = [target(w, h, false), target(w, h, false)];
   const tw = Math.ceil(w / 2), th = Math.ceil(h / 2);   // trails are soft, half size is enough
   trails = [target(tw, th, true), target(tw, th, true)];
 }
@@ -1936,25 +2218,28 @@ function move(dt) {
 // A scene that makes pictures come late on this computer is drawn a little smaller and stretched: light[name] is its share
 // of the full size. It is learned while the scene plays and kept for the next time it comes.
 const light = {};
+const shareOf = i => Math.min(light[SCENES[i].name] || 1, SCENES[i].size || 1);
 let lateRun = { frames: 0, late: 0 }, strikes = 0, drawn = [1, 1];
 function lighten(ms) {
   if (stage.iris < 9 || stage.time < 3 || document.hidden) { lateRun = { frames: 0, late: 0 }; if (stage.iris < 9) strikes = 0; return; }
   lateRun.frames++; if (ms > 25 && ms < 2000) lateRun.late++;
   if (lateRun.frames < 360) return;
-  const name = SCENES[stage.now].name;
+  const name = SCENES[stage.now].name, most = SCENES[stage.now].size || 1;   // size: a heavy scene starts smaller
+  light[name] = Math.min(light[name] || 1, most);
   // Two slow stretches in a row lower it; a clean stretch lets it grow back, so one bad moment is not kept forever.
-  if (lateRun.late > 7) { if (++strikes >= 2) { light[name] = Math.max(0.7, (light[name] || 1) - 0.06); strikes = 0; } }
-  else { strikes = 0; if (lateRun.late <= 1 && light[name] < 1) light[name] = Math.min(1, light[name] + 0.03); }
+  if (lateRun.late > 7) { if (++strikes >= 2) { light[name] = Math.max(0.7 * most, light[name] - 0.06); strikes = 0; } }
+  else { strikes = 0; if (lateRun.late <= 1 && light[name] < most) light[name] = Math.min(most, light[name] + 0.03); }
   lateRun = { frames: 0, late: 0 };
 }
-function drawScene(which, now, radius, side) {
+function drawScene(which, now, radius, side, to = scene) {
   const prog = progs.scenes[which], u = prog.u;
-  pass(prog, scene, { uSpec: specTex, uWave: waveTex, uHist: histTex });
+  pass(prog, to, { uSpec: specTex, uWave: waveTex, uHist: histTex, uNoise: noiseTex });
   gl.viewport(0, 0, drawn[0], drawn[1]);
   gl.uniform2f(u.uRes, drawn[0], drawn[1]);
   gl.uniform2f(u.uHistAt, history.row, history.part);
   gl.uniform4fv(u.uPlate, sand.modes);
   gl.uniform1f(u.uPlateMix, sand.mix);
+  gl.uniform4f(u.uFeel, mood.energy, mood.light, mood.minor, swell);
   gl.uniform2f(u.uIris, radius, side);
   gl.uniform1f(u.uChange, stage.change);
   gl.uniform1f(u.uTime, now % 3600);
@@ -1989,11 +2274,29 @@ function draw(now, dt) {
   gl.bindTexture(gl.TEXTURE_2D, waveTex);
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WAVE, 1, gl.RED, gl.UNSIGNED_BYTE, waveBytes);
 
-  const share = Math.min(light[SCENES[stage.now].name] || 1, stage.iris < 9 ? light[SCENES[stage.old].name] || 1 : 1);
+  // A dissolve draws two whole scenes, so each is drawn smaller while it lasts; both are moving, and it does not show.
+  const both = stage.iris < 9 && stage.change > 4;
+  let share = Math.min(shareOf(stage.now), stage.iris < 9 ? shareOf(stage.old) : 1);
+  if (both) share *= 1 - 0.28 * clamp(Math.min(stage.iris, 1 - stage.iris) * 9);
   drawn = [Math.round(scene.w * share), Math.round(scene.h * share)];
   const part = [drawn[0] / scene.w, drawn[1] / scene.h];
-  if (stage.iris < 9) drawScene(stage.old, now, stage.iris, -1);
-  drawScene(stage.now, now, stage.iris, 1);
+  if (both) {
+    drawScene(stage.old, now, 9, 1, pair[0]); drawScene(stage.now, now, 9, 1, pair[1]);
+    gateBytes.set(gate.map(v => 255 * clamp(v)));
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, gateTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BANDS, 1, gl.RED, gl.UNSIGNED_BYTE, gateBytes);
+    const u = progs.mix.u;
+    pass(progs.mix, scene, { uOld: pair[0].tex, uNew: pair[1].tex, uGate: gateTex });
+    gl.viewport(0, 0, drawn[0], drawn[1]);
+    gl.uniform2f(u.uRes, drawn[0], drawn[1]);
+    gl.uniform2fv(u.uPart, part);
+    gl.uniform1f(u.uT, clamp(stage.iris)); gl.uniform1f(u.uKind, stage.change);
+    gl.uniform2fv(u.uSeed, stage.seed);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  } else {
+    if (stage.iris < 9) drawScene(stage.old, now, stage.iris, -1);
+    drawScene(stage.now, now, stage.iris, 1);
+  }
 
   const u = progs.trail.u;
   pass(progs.trail, trails[1], { uScene: scene.tex, uPrev: trails[0].tex });
@@ -2015,6 +2318,7 @@ function draw(now, dt) {
   gl.uniform1f(progs.finish.u.uTone, tone);
   gl.uniform1f(progs.finish.u.uBuild, swell);
   gl.uniform1f(progs.finish.u.uEcho, stage.echo);
+  gl.uniform1f(progs.finish.u.uReal, stage.real);
   gl.uniform2f(progs.finish.u.uTex, trails[0].w, trails[0].h);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -2032,7 +2336,7 @@ const cycling = () => shown < 0 && (settings.scene === 0 || settings.scene > 100
 const sceneNumber = name => SCENES.findIndex(x => x.name === name);
 let place = 0;                    // where we are in the round
 const firstScene = cycling() ? sceneNumber(pool()[0]) : settings.scene - 1;
-const stage = { now: firstScene, old: firstScene, want: firstScene, iris: 9, change: 0, time: 0, echo: SCENES[firstScene].echo || 0 };
+const stage = { now: firstScene, old: firstScene, want: firstScene, iris: 9, change: 0, seed: [0, 0], time: 0, echo: SCENES[firstScene].echo || 0, real: SCENES[firstScene].real || 0 };
 // How intense each scene feels, 0 to 1; words in a song title that call for it; and for some, how sad (1) or happy (0),
 // and how much it wants a drum beat: 0 for none, 1 for a steady one.
 const CHARACTER = {
@@ -2054,13 +2358,14 @@ const CHARACTER = {
   Liquid: [.6, /psychedel|acid|trip|grateful dead|jefferson|hendrix|purple|haze|liquid|oil|lava lamp|creek|phish|jam|khruangbin|floyd|doors|cream/, .4, .5],
   Dunes: [.4, /desert|dune|sand|sahara|caravan|khruangbin|tinariwen|glass beams|surf|oasis|mirage|dust|nomad|camel|arab|india/, .3, .5],
   Window: [.2, /rain|window|night|city|lofi|lo-fi|chill|study|sleep|tokyo|drive|blue|alone|after hours|nocturne|ambient/, .8, .25],
+  Ocean: [.3, /sea|ocean|wave|sail|ship|shore|beach|sun|dusk|evening|deep|island|surf|harbou?r|tide|blue/, .5, .2],
   Lanterns: [.3, /lantern|night|wish|light|sky|hope|float|paper|moon|lake/, .35, .2],
   Strings: [.28, /symphon|concerto|sonata|quartet|orchestra|piano|violin|cello|guitar|acoustic|classical|bach|mozart|beethoven|chopin|vivaldi|nocturne/, .45, 0],
 };
 const recent = [];
 let title = '', singer = '';
 const taste = (name = SCENES[stage.now].name) => settings.taste[name] || 0;
-function nextScene(back = '') {
+function nextScene(back = '', why = 'phrase') {
   // The best match for the mood and the song that was not on just now.
   const now = SCENES[stage.now], names = [...new Set(pool())].filter(n => n !== now.name);
   recent.unshift(now.name); recent.length = Math.min(recent.length, 9);
@@ -2072,9 +2377,39 @@ function nextScene(back = '') {
     if (score > best) { best = score; stage.want = sceneNumber(n); }
   }
   if (back) stage.want = sceneNumber(back);
-  // Calm music: a wave of light or tile by tile. Lively music: star, spiral or closing in.
-  const kinds = mood.energy < 0.45 ? [1, 3, 0] : [0, 2, 4, 1];
-  stage.change = kinds.filter(k => k !== stage.change)[Math.floor(Math.random() * (kinds.length - (kinds.includes(stage.change) ? 1 : 0)))];
+  stage.change = pickDissolve(why);
+}
+// Every way from one scene to the next, and its moment: drop (a big new part), part (a gentler one), phrase (time for
+// something else), each in calm or lively music. beats: how long it takes. from START: 0 a star opens, 1 a wave of light,
+// 2 a spiral, 4 closing in. From MIX: 5 melt, 6 smoke, 7 dive, 8 focus, 9 split, 10 shatter, 11 ring, 12 fold, 13 columns.
+const DISSOLVES = {
+  drop: { calm: [11, 7, 5], lively: [10, 7, 9, 11] },
+  part: { calm: [8, 6, 11, 5], lively: [9, 13, 7, 11, 12] },
+  phrase: { calm: [6, 5, 8, 1, 12], lively: [12, 13, 2, 0, 5, 9, 4] },
+};
+const LASTS = { 5: 8, 6: 10, 7: 5, 8: 8, 9: 6, 10: 6, 11: 6, 12: 8, 13: 8 };
+const used = [];                  // the last kinds, so that none comes back soon
+function pickDissolve(why) {
+  const real = i => !!SCENES[i].real;
+  // Between a drawn world and a lifelike one the eye is refocused, unless a drop calls for more.
+  const list = why !== 'drop' && real(stage.want) !== real(stage.now) && !used.includes(8) ? [8] : DISSOLVES[why][mood.energy < 0.45 ? 'calm' : 'lively'];
+  const fresh = list.filter(k => !used.includes(k)), pool = fresh.length ? fresh : list.filter(k => k !== used[0]);
+  const kind = pool[Math.floor(Math.random() * pool.length)] ?? list[0];
+  used.unshift(kind); used.length = Math.min(used.length, 5);
+  return kind;
+}
+const gate = new Float32Array(BANDS), gateBytes = new Uint8Array(BANDS);
+// How far a dissolve gets in one picture. It counts in beats and moves with them: a push on each beat, slower between.
+function dissolve(dt) {
+  const beatTime = form.gaps.length >= 4 ? clamp([...form.gaps].sort((a, b) => a - b)[form.gaps.length >> 1], 0.35, 0.8) : 0.6;
+  const length = clamp(LASTS[stage.change] * beatTime * (mood.energy < 0.35 ? 1.35 : 1), 2, 7.5);
+  stage.iris += dt / length * (0.62 + 1.25 * levels.beat + 0.25 * levels.bass);
+  // Columns: each opens by itself while its pitch sounds; near the end the rest follow.
+  if (stage.change === 13) for (let i = 0; i < BANDS; i++) {
+    gate[i] = Math.max(gate[i] + dt / length * (0.25 + 2.6 * spectrum[i]), clamp((stage.iris - 0.62) / 0.36 - 0.12 * Math.sin(i * 1.7)));
+    if (stage.iris > 0.98) gate[i] = 1;
+  }
+  if (stage.iris >= 1) stage.iris = 9;
 }
 const song = { fast: [0, 0], slow: [0, 0] };
 const looks = {};                 // the scene and colors each part of the song had
@@ -2128,7 +2463,7 @@ function direct(dt) {
     note(`part/${form.part}${form.back ? '-back' : ''}/${name}/${stage.time.toFixed(0)}s/differ-${form.differ.toFixed(2)}-quick-${form.quick.toFixed(2)}-limit-${form.limit.toFixed(2)}`);
     // Calm music keeps a scene longer; only a drop may cut in after a few seconds.
     if (free && stage.time > (form.big ? 4 : 8 + 16 * clamp(1 - 1.6 * mood.energy)) && (taste() < 1 || stage.time > 28)) {
-      nextScene(look && look.scene !== name && settings.taste[look.scene] !== -1 && pool().includes(look.scene) ? look.scene : '');
+      nextScene(look && look.scene !== name && settings.taste[look.scene] !== -1 && pool().includes(look.scene) ? look.scene : '', form.big ? 'drop' : 'part');
       if (look && settings.follow) { feelNow = look.colors; feelTime = 0; }
     }
   } else if (free) {
@@ -2136,15 +2471,17 @@ function direct(dt) {
     if (stage.time > due + 22 || stage.time > due && form.event === 1) nextScene();
   }
   stage.echo += ((SCENES[stage.now].echo || 0) - stage.echo) * ease(1.5, dt);
+  stage.real += ((SCENES[stage.now].real || 0) - stage.real) * ease(1.5, dt);
   // Build the other scenes quietly while this one plays.
   if (stage.iris >= 9) { const i = SCENES.findIndex((_, k) => !progs.scenes[k]?.u); if (i >= 0) ready(i); }
   if (tasteShown !== stage.now) showTaste();
   if (stage.iris < 9) {
-    stage.iris += dt * (0.35 + 0.75 * stage.iris);
-    if (stage.iris > 2.7) stage.iris = 9;
+    if (stage.change > 4) dissolve(dt);
+    else { stage.iris += dt * (0.35 + 0.75 * stage.iris); if (stage.iris > 2.7) stage.iris = 9; }
   } else if (stage.want !== stage.now && ready(stage.want)) {
     noteSpeed();
     stage.old = stage.now; stage.now = stage.want; stage.iris = 0; stage.time = 0;
+    gate.fill(0); stage.seed = [Math.random() * 6, Math.random() * 6];
     song.slow = [...song.fast];
   }
 }
@@ -2538,7 +2875,7 @@ function takeOver(from) {
   followMood(settings.follow); setMirrors(settings.mirrors); setPalette(settings.palette);
   Object.assign(mood, from.mood); mood.top = Math.max(mood.top, 0.2); if (from.notes) notes.set(from.notes); feelNow = from.feelNow ?? feelNow;
   const at = sceneNumber(from.scene);
-  if (at >= 0) Object.assign(stage, { now: at, old: at, want: at, iris: 9, echo: SCENES[at].echo || 0 });
+  if (at >= 0) Object.assign(stage, { now: at, old: at, want: at, iris: 9, echo: SCENES[at].echo || 0, real: SCENES[at].real || 0 });
   const one = sceneNumber(from.round), some = GROUPS.indexOf(from.round);
   setScene(one >= 0 ? one + 1 : some >= 0 ? 101 + some : 0);
   if (cycling() && pool()[from.place] === from.scene) place = from.place;
@@ -2551,7 +2888,7 @@ function takeOver(from) {
 }
 function drawOnce(i) {
   const was = { ...stage };
-  Object.assign(stage, { now: i, old: i, want: i, iris: 9 });
+  Object.assign(stage, { now: i, old: i, want: i, iris: 9, real: SCENES[i].real || 0 });
   draw(performance.now() / 1000, 0.016);
   Object.assign(stage, was);
 }
