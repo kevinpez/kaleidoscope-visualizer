@@ -30,8 +30,19 @@ const pages = {
   shader: { page: swap('vec3 look(', 'vec3 loook('), analysis },
   script: { page: swap("'use strict';", "'use strict'; this is broken"), analysis },
   next: { page, analysis },
+  // The new version listening to a made-up output of this computer, which the check can take away and give back.
+  input: { page: swap('<script src="src/analysis.js">', `<script>{
+    const md = navigator.mediaDevices;
+    md.enumerateDevices = async () => window.gone ? [] : [{ kind: 'audioinput', label: 'Monitor of the TV', deviceId: 'tv' }];
+    md.getUserMedia = async () => {
+      if (window.gone) throw new DOMException('gone', 'NotFoundError');
+      const c = new AudioContext(), to = c.createMediaStreamDestination(), o = c.createOscillator(); o.connect(to); o.start();
+      window.track = to.stream.getAudioTracks()[0]; return to.stream;
+    };
+  }</script><script src="src/analysis.js">`), analysis },
 };
-let current = 'before';
+const only = process.env.ONLY;     // ONLY=menu: just the last part, the controls
+let current = only ? '' : 'before';
 const reports = [];
 const server = http.createServer((q, r) => {
   const at = q.url.split('?')[0], rel = at.match(/^\/releases\/(\w+)\/(.*)$/);
@@ -83,7 +94,10 @@ await ev(`window.gap = 0; { let was = -1, at = 0; setInterval(() => {
   if (n !== was) { if (was >= 0) gap = Math.max(gap, performance.now() - at); was = n; at = performance.now(); }
 }, 10); } 1`);
 let ok = true;
-for (const [v, want] of [['before', 'good'], ['shader', 'refused'], ['script', 'refused'], ['next', 'good']]) {
+// Whether the controls of the new version ever show by themselves on a screen nobody clicks on.
+await ev(`window.menu = 0; setInterval(() => { for (const f of document.querySelectorAll('iframe[src*="releases/next"], iframe.alone'))
+  if (f.contentDocument?.getElementById('bar') && f.contentWindow.kaleidoscope && !f.contentDocument.body.classList.contains('idle')) menu++; }, 50); 1`);
+for (const [v, want] of only ? [] : [['before', 'good'], ['shader', 'refused'], ['script', 'refused'], ['next', 'good']]) {
   const t = Date.now(); let got;
   current = v; await ev('gap = 0');
   while (!(got = reports.find(x => x.split(/[/?]/)[3] === v))) await sleep(100);
@@ -95,13 +109,34 @@ for (const [v, want] of [['before', 'good'], ['shader', 'refused'], ['script', '
   console.log(`${good ? 'ok ' : 'BAD'} ${v}: ${got.split('/')[2]} in ${((Date.now() - t) / 1000).toFixed(1)} s, showing "${state.v}" (${state.scene}), longest pause ${state.gap} ms. ${got.slice(got.indexOf('?') + 1).split('\n')[0].slice(0, 140)}`);
 }
 // The new version on its own: the sound analysis must be at work. The demo has drums from its fifth bar on.
-if (ok) {
+if (ok && !only) {
   const heard = JSON.parse(await ev(`(async () => { const k = shown.contentWindow.kaleidoscope, from = k.beats; let top = 0, bass = 0;
     for (let i = 0; i < 240 && !(k.beats - from >= 2 && top > 0.5); i++) { await new Promise(r => setTimeout(r, 100)); top = Math.max(top, ...k.spectrum); bass = Math.max(bass, k.levels.bass); }
     return JSON.stringify({ beats: k.beats - from, top, bass, energy: k.mood.energy }); })()`));
   const good = heard.beats >= 2 && heard.top > 0.5 && heard.bass > 0.3;
   ok &&= good;
   console.log(`${good ? 'ok ' : 'BAD'} sound: ${heard.beats} beats, loudest pitch ${heard.top.toFixed(2)}, bass ${heard.bass.toFixed(2)}, energy ${heard.energy.toFixed(2)}`);
+}
+if (ok) {
+  const said = JSON.parse(await ev(`(async () => {
+    const sleep = ms => new Promise(r => setTimeout(r, ms)), until = async (f, s) => { for (let i = 0; i < s * 10 && !f(); i++) await sleep(100); return !!f(); };
+    const seen = { change: menu }; menu = 0;
+    const page = async (at, cls) => { const f = document.createElement('iframe'); f.className = cls; f.allow = 'microphone; autoplay'; f.style.zIndex = 9; f.src = at; document.body.append(f);
+      await until(() => f.contentWindow.kaleidoscope, 60); return { f, w: f.contentWindow, idle: () => f.contentDocument.body.classList.contains('idle') }; };
+    const tv = await page('releases/input/index.html?play=mic&device=Monitor%20of%20the%20TV', 'alone'), k = tv.w.kaleidoscope;
+    seen.starts = await until(() => k.playing === 'mic', 20);
+    tv.w.gone = true; tv.w.track.dispatchEvent(new Event('ended'));
+    await sleep(7000); seen.without = k.playing;
+    tv.w.gone = false; seen.back = await until(() => k.playing === 'mic', 20); seen.byItself = menu;
+    tv.f.className = '';
+    tv.w.gone = true; tv.w.track.dispatchEvent(new Event('ended'));
+    tv.f.contentDocument.getElementById('view').dispatchEvent(new tv.w.PointerEvent('pointerdown', { bubbles: true }));
+    seen.click = !tv.idle(); seen.closes = await until(tv.idle, 20); tv.f.remove();
+    const guest = await page('releases/next/index.html', ''); await sleep(4500); seen.guest = !guest.idle(); guest.f.remove();
+    return JSON.stringify(seen); })()`));
+  const good = !said.change && said.starts && said.back && !said.byItself && said.click && said.closes && said.guest;
+  ok &&= good;
+  console.log(`${good ? 'ok ' : 'BAD'} controls: ${JSON.stringify(said)}`);
 }
 console.log(ok ? 'PASSED' : 'FAILED');
 finish(ok ? 0 : 1);

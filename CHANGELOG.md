@@ -11,6 +11,7 @@
 - A scene far too heavy for the computer is drawn smaller within a second or two instead of after twelve. Nebula, Candles and Shallows start out lighter.
 - A new part of a song is a chance to go from a drawn scene to a lifelike one, or back.
 - Two new rounds to cycle through: Spaces and Lifelike.
+- A screen started with `?play=` never shows the controls by itself, only on a click or a key, and they always close again. When its sound input goes away (a TV switched off takes its output with it), the page looks for it every five seconds and goes on listening by itself. Before, the controls stayed on the picture and the sound was not found again.
 - `scripts/follow.sh on`: the TV computer looks at GitHub every ten minutes and shows a new version by itself, once the check has passed there and the screen has proven it.
 
 - Fewer needless scene changes on busy live music. A solo, a riff or a shout that comes and goes over one groove no longer counts as a new part: the page learns how much this music strays without a new part beginning, and a change has to stand out from that. On seven made-up songs with known parts, false changes fell from 21 to 3, and the same real ones were found, as fast as before. The very first solo of a song can still be mistaken for a new part.

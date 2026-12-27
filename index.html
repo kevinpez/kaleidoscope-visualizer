@@ -3529,6 +3529,9 @@ function frame(t) {
 /* ---------- sound sources ---------- */
 const statusEl = $('status');
 let held = ask.has('held');       // a new version waiting under the running one
+// Started for a screen nobody clicks on: the controls stay away until somebody does, and lost sound is looked for again.
+const alone = ['demo', 'mic'].includes(ask.get('play'));
+let waiting = false;              // for the sound input to come back
 let request = 0, demoBuffer = null, volume = null;
 function say(text, bad = false) { statusEl.textContent = text; statusEl.classList.toggle('bad', bad); }
 
@@ -3557,11 +3560,11 @@ function markSource() {
     if (b.dataset.source === 'demo') b.textContent = on ? 'Stop demo sound' : 'Play demo sound';
   }
   $('vol-label').hidden = !!source && !['demo', 'file'].includes(source.kind);
-  wake();
+  if (!alone) wake();
 }
 function begin(kind, stop, text) {
   stopSource(); resetEars();
-  source = { kind, stop };
+  source = { kind, stop }; waiting = false;
   markSource(); say(text); stayAwake();
 }
 const explain = {
@@ -3573,11 +3576,15 @@ const explain = {
 async function openInput(md, raw) {
   const name = ask.get('device');
   if (!name) return md.getUserMedia({ audio: raw });
-  const first = await md.getUserMedia({ audio: raw });       // names are hidden until an input is open
-  const inputs = (await md.enumerateDevices()).filter(d => d.kind === 'audioinput');
-  first.getTracks().forEach(t => t.stop());
+  const all = async () => (await md.enumerateDevices()).filter(d => d.kind === 'audioinput');
+  let inputs = await all();
+  if (!inputs.some(d => d.label)) {                          // names are hidden until an input is open
+    const first = await md.getUserMedia({ audio: raw });
+    inputs = await all();
+    first.getTracks().forEach(t => t.stop());
+  }
   const found = inputs.find(d => d.label === name) || inputs.find(d => d.label.includes(name));
-  if (!found) throw new Error(`Cannot find the sound input “${name}”. Found: ${inputs.map(d => d.label).join(', ')}`);
+  if (!found) throw Object.assign(new Error(`Cannot find the sound input “${name}”. Found: ${inputs.map(d => d.label).join(', ')}`), { gone: true });
   return md.getUserMedia({ audio: { ...raw, deviceId: { exact: found.deviceId } } });
 }
 async function choose(kind, file) {
@@ -3628,12 +3635,20 @@ async function choose(kind, file) {
         kind === 'mic' ? (ask.has('device') ? 'Listening to what this computer plays.' : 'Listening to the microphone.') : 'Listening to the shared sound.');
       const mineNow = source;
       stream.getAudioTracks()[0].addEventListener('ended', () => {
-        if (source === mineNow) { stopSource(); say('The sound source ended. Choose another one.'); }
+        if (source === mineNow) { stopSource(); say('The sound source ended. Choose another one.'); if (kind === 'mic') tryAgain(); }
       });
     }
   } catch (e) {
-    if (mine === request) say(explain[e.name] || e.message, true);
+    if (mine !== request) return;
+    say(explain[e.name] || e.message, true);
+    if (kind === 'mic' && (e.gone || ['NotFoundError', 'NotReadableError', 'OverconstrainedError'].includes(e.name))) tryAgain();
   }
+}
+// The output it listens to goes away when a TV is switched off, and comes back with it.
+function tryAgain() {
+  if (!alone || ask.get('play') !== 'mic') return;
+  const then = request; waiting = true;
+  setTimeout(() => { if (request === then && !source) choose('mic'); }, 5000);
 }
 
 // The built-in piece: 16 bars, drawn up by the browser itself, so no audio file is needed.
@@ -3712,7 +3727,7 @@ function wake(e) {
   if (hidden && e && !['pointerdown', 'keydown'].includes(e.type)) return;
   if (e?.type === 'keydown' && !/^(.|Enter|Tab|Arrow.*)$/.test(e.key)) return;
   // A click on the picture closes them.
-  if (!hidden && source && e?.type === 'pointerdown' && e.target === canvas && !statusEl.classList.contains('bad')) {
+  if (!hidden && mayRest() && e?.type === 'pointerdown' && e.target === canvas) {
     clearTimeout(hideTimer); document.activeElement?.blur?.(); document.body.classList.add('idle'); return;
   }
   // Browsers also report a "move" when the page changes under a resting mouse; that must not count.
@@ -3722,11 +3737,13 @@ function wake(e) {
   clearTimeout(hideTimer);
   hideTimer = setTimeout(rest, 2500);
 }
+// Whoever still has to choose a sound, or to read what went wrong, keeps the controls; a screen on its own does not.
+const mayRest = () => alone || (source && !statusEl.classList.contains('bad'));
 function rest() {
   const bar = $('bar');
   // Resting on the controls keeps them a little longer, not forever.
   const busy = (bar.matches(':hover') || bar.querySelector(':focus-visible')) && performance.now() - moved < 8000;
-  if (source && !busy && !statusEl.classList.contains('bad')) document.body.classList.add('idle');
+  if (mayRest() && !busy) document.body.classList.add('idle');
   else hideTimer = setTimeout(rest, 1500);
 }
 for (const e of ['pointermove', 'pointerdown', 'keydown', 'focusin']) addEventListener(e, wake);
@@ -3841,7 +3858,7 @@ document.addEventListener('visibilitychange', stayAwake);
 // For a screen nobody clicks on: ?play=demo or ?play=mic starts at once, &volume=0 keeps it quiet, &info shows speed.
 if (ask.has('volume')) { settings.vol = clamp(+ask.get('volume') || 0); $('vol').value = settings.vol; }
 if (ask.has('info')) infoEl.hidden = false;
-if (held) document.body.classList.add('idle');
+if (held || alone) document.body.classList.add('idle');
 
 canvas.addEventListener('webglcontextlost', e => e.preventDefault());
 canvas.addEventListener('webglcontextrestored', setup);
@@ -3886,7 +3903,7 @@ function drawOnce(i) {
   Object.assign(stage, was);
 }
 // For live.html and for checks from the browser console.
-window.kaleidoscope = { groove, beatMark, light, form, looks, get swell() { return swell; }, mood, notes, get title() { return title; }, set title(v) { title = v; }, rate, nextScene, handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
+window.kaleidoscope = { groove, beatMark, light, form, looks, get swell() { return swell; }, mood, notes, get title() { return title; }, set title(v) { title = v; }, rate, nextScene, handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || (waiting ? 'waiting' : ''); }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
   get beats() { return beats; }, get frameMs() { return frameMs; }, get scale() { return scale; }, get gl() { return gl; } };
 </script>
 </body>
