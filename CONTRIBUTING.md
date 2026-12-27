@@ -34,6 +34,10 @@ Nothing to install except [Node.js](https://nodejs.org) 22 or newer, and Chrome,
 
 Write a `look()` in `index.html`, then add it to `SCENES`, `ROUND` and `CHARACTER`, and its name to `scripts/nuc.sh`. Run `npm run check`, then `npm run screenshots` to renew the pictures.
 
+For a scene with real depth start from `SPACE`, which has cheap noise from a texture and `film()`, the answer of a film to light. Give a heavy scene a `size` below 1: it is drawn smaller and stretched. Mark a lifelike one `real: 1`.
+
+A dissolve is one more branch in `MIX`: `A()` is the old picture, `B()` the new one, `t` runs from 0 to 1. Add its number to `DISSOLVES` and `LASTS`.
+
 ## Reporting a problem
 
 Say which browser and system, which sound source, and what the speed readout shows (press `I` and wait five seconds).

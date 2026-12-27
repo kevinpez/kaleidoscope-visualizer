@@ -2,6 +2,12 @@
 
 ## 0.6.0 - in progress
 
+- Three scenes with real depth: Blocks (a floor of glass columns that carries the sound outward), Avenue (down a wet street at night) and Nave (a walk through a cathedral, its colored light falling through dust onto the stone).
+- Four more lifelike scenes: Ocean, Vinyl, Clouds and Candles. They keep their own light and color, as a photo does, instead of being brightened to one level.
+- Nine dissolves beside the five simple edges: Melt, Smoke, Dive, Focus, Split, Shatter, Ring, Fold and Columns. Which one comes depends on what the music just did, and each moves with the beat.
+- A new part of a song is a chance to go from a drawn scene to a lifelike one, or back.
+- Two new rounds to cycle through: Spaces and Lifelike.
+
 - Fewer needless scene changes on busy live music. A solo, a riff or a shout that comes and goes over one groove no longer counts as a new part: the page learns how much this music strays without a new part beginning, and a change has to stand out from that. On seven made-up songs with known parts, false changes fell from 21 to 3, and the same real ones were found, as fast as before. The very first solo of a song can still be mistaken for a new part.
 
 ## 0.5.0 - 2026-12-26

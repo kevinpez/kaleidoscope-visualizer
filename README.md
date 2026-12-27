@@ -1,6 +1,6 @@
 # Kaleidoscope
 
-A sound visualizer for the browser: mirrored stained glass, and 33 other scenes, that move with music. It is one page with no build step, no libraries and no downloads; it works without a network.
+A sound visualizer for the browser: mirrored stained glass, and 40 other scenes, that move with music. It is one page with no build step, no libraries and no downloads; it works without a network.
 
 ![The Glass scene: mirrored stained glass in red, yellow and blue](docs/screenshot.jpg)
 
@@ -38,7 +38,7 @@ A click or a key opens the controls; a click on the picture closes them. They hi
 
 ## Scenes
 
-![All 34 scenes on one sheet](docs/scenes.jpg)
+![All 41 scenes on one sheet](docs/scenes.jpg)
 
 | Round | Scenes |
 | --- | --- |
@@ -46,12 +46,17 @@ A click or a key opens the controls; a click on the picture closes them. They hi
 | Stars | Warp (star flight), Nebula (gas clouds), Galaxy (turning spiral), Sun (every note a flame from the rim) |
 | Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Prism (white light split into the pitches), Strings (bowed threads), Quilt (stitched patches, each one a note) |
 | Places | Hills (the last seconds as a landscape), Aurora (northern lights over a lake), Rain (every note a drop on dark water), Skyline (every note a house with lit windows), Fire, Lava, Smoke (a lamp in a dark room), Neon (gates of light over a wet floor), Jellies (jellyfish rising through dark water), Lanterns (paper lanterns over a lake at dusk), Meadow (wheat in the evening wind), Wires (birds on telegraph wires, like notes on a staff), Fireworks, Koi (a pond seen from above) |
+| Spaces | Scenes with real depth: Blocks (a floor of glass columns; the sound starts in the middle and travels outward), Avenue (down a wet street at night, every window a note), Nave (through a cathedral, its colored light falling on the stone) |
+| Lifelike | Scenes meant to look like a photo, set against the drawn ones: Window (rain on a window at night), Ocean (a swell at dusk; the rays of the sun are the pitches), Vinyl (a record turning under lamps), Clouds (a flight over a sea of cloud), Candles (nine flames, each as tall as its note) |
 
 **Cycle** picks from Everything or one round. It changes when a new part of the song starts, and otherwise at the end of a musical phrase after about a minute. **Stay on** keeps one scene. **Like** keeps the scene on the screen longer each time; **Less** leaves it out of the round.
 
 The page listens for the mood of the music: how intense it is, how bright, and whether the key sounds major or minor. Calm music brings calm scenes, slow movement and soft changes; lively music the opposite. With **Colors: Mood** the colors follow too.
 
-It follows the music at three sizes. **Beats** leave a mark. A **phrase**, a few bars long, builds: the picture moves faster and glows more, and settles when the phrase ends; colors and the kind of beat mark change there, not in the middle. A new **part** of the song, like a chorus or a drop, changes the scene right then, and when a part comes back its scene and colors come back with it. The page listens live and cannot look ahead: on recordings of real music it noticed a drop half a second to two and a half seconds after it landed, and a gentler change after 2 to 4 seconds (6 when the part before was shorter than 16 seconds). In busy live music, where solos and riffs come and go all the time, it only changes for something that stands out from them, so there it can also miss a gentle change; the scene then changes at the end of a phrase after about a minute. Or pick one of the five color sets yourself: Stained glass, Ember, Lagoon, Orchid, Moonstone.
+It follows the music at three sizes. **Beats** leave a mark. A **phrase**, a few bars long, builds: the picture moves faster and glows more, and settles when the phrase ends; colors and the kind of beat mark change there, not in the middle. A new **part** of the song, like a chorus or a drop, changes the scene right then, and when a part comes back its scene and colors come back with it. The page listens live and cannot look ahead: on recordings of real music it noticed a drop half a second to two and a half seconds after it landed, and a gentler change after 2 to 4 seconds (6 when the part before was shorter than 16 seconds). In busy live music, where solos and riffs come and go all the time, it only changes for something that stands out from them, so there it can also miss a gentle change; the scene then changes at the end of a phrase after about a minute. 
+The way from one scene to the next follows the music too. A drop shatters the old picture like glass, dives through it or throws a ring of water; a gentler new part lets it blur into discs of light that sharpen into the new scene, or fold up in mirrors, or be drawn away like smoke; at the end of a phrase it may melt, its lights going last, or give way column by column, each opening while its own pitch sounds. A dissolve counts in beats and moves with them. When a new part begins, the page likes to go from a drawn world to a lifelike one, or back.
+
+Or pick one of the five color sets yourself: Stained glass, Ember, Lagoon, Orchid, Moonstone.
 
 **Mirrors** sets the number of mirrors, 4 to 24. **Tone** runs from soft and pale to full color. **Sensitivity** makes the picture answer more or less strongly.
 
@@ -81,10 +86,12 @@ It follows the music at three sizes. **Beats** leave a mark. A **phrase**, a few
 
 Tried, on Windows 11 with Chrome 159 and its built-in graphics, on 2026-12-26:
 
-- The demo sound, an audio file (a WAV), mirrors, color sets and all 34 scenes: by the automated browser check and by hand-written checks in a headless Chrome.
+- The demo sound, an audio file (a WAV), mirrors, color sets and the first 34 scenes: by the automated browser check and by hand-written checks in a headless Chrome.
 - The microphone button: only with Chrome's built-in **fake** microphone, which plays a test beep.
 - The sound analysis (pitches, bass/mids/highs, beats, silence, mood, phrases and parts): 22 tests on made-up sound, on Windows; the same tests run on Linux and Mac on every push.
 - The server behind `npm start`, on Windows, without letting it open the browser.
+
+The seven newest scenes (Ocean, Vinyl, Blocks, Clouds, Avenue, Candles, Nave) and the dissolves have only been drawn in a headless Chrome on Linux, in software, so their speed on a real graphics chip is not known yet.
 
 Not tried:
 
