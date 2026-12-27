@@ -22,7 +22,7 @@ case "${1:-}" in
     v=$(ssh "$HOST" "cat $DIR/current.txt; tac $DIR/releases/log.txt" | awk 'NR == 1 { now = $1; next } found && $1 != now { print $1; exit } $1 == now { found = 1 }')
     [ -n "$v" ] || { echo "there is no version before this one" >&2; exit 1; };;
   '')
-    [ -z "$(git status --porcelain -- index.html live.html src scripts/nuc.sh)" ] || { echo "commit index.html, live.html, src and scripts/nuc.sh first" >&2; exit 1; }
+    [ -z "$(git status --porcelain -- index.html live.html src scripts/nuc.sh scripts/follow.sh)" ] || { echo "commit index.html, live.html, src, scripts/nuc.sh and scripts/follow.sh first" >&2; exit 1; }
     node --test test/*.test.mjs > /dev/null || { echo "the sound tests fail: npm test" >&2; exit 1; }
     node scripts/check.mjs
     # A version is the page and its sound analysis together.
@@ -32,8 +32,8 @@ case "${1:-}" in
     scp -q src/analysis.js "$HOST:$DIR/releases/$v/src/analysis.js"
     scp -q index.html live.html README.md "$HOST:$DIR/"
     scp -q src/analysis.js "$HOST:$DIR/src/"
-    scp -q scripts/nuc.sh "$HOST:$DIR/scripts/"
-    ssh "$HOST" "chmod +x $DIR/scripts/nuc.sh"
+    scp -q scripts/nuc.sh scripts/follow.sh "$HOST:$DIR/scripts/"
+    ssh "$HOST" "chmod +x $DIR/scripts/nuc.sh $DIR/scripts/follow.sh"
     git log -1 --format='%h %s' -- index.html src | ssh "$HOST" "cat >> $DIR/releases/log.txt";;
 esac
 # The name is written last and in one step, so the screen never sees half a version.

@@ -30,6 +30,7 @@ jobs:
         run: |
           bash -n scripts/ship.sh
           bash -n scripts/nuc.sh
+          bash -n scripts/follow.sh
           sh -n start.sh
           node --check scripts/serve.mjs
           node --check scripts/screenshots.mjs

@@ -19,7 +19,7 @@ Nothing to install except [Node.js](https://nodejs.org) 22 or newer, and Chrome,
 | `index.html` | The page: controls, the scenes (shaders), drawing, sound sources, the demo music |
 | `src/analysis.js` | The sound analysis: loudness by pitch, bass/mids/highs, beats, silence, mood. No browser objects, so Node can test it |
 | `test/` | Tests for `src/analysis.js`, with a stand-in for the browser's analyser |
-| `live.html`, `scripts/ship.sh`, `scripts/nuc.sh` | Showing it on a TV computer and updating it while the music plays |
+| `live.html`, `scripts/ship.sh`, `scripts/nuc.sh`, `scripts/follow.sh` | Showing it on a TV computer and updating it while the music plays, by hand or by itself from GitHub |
 | `scripts/check.mjs`, `scripts/screenshots.mjs`, `scripts/serve.mjs` | The browser check, the pictures in `docs/`, and the local server |
 
 ## Rules of the house

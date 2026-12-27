@@ -136,6 +136,19 @@ It runs the tests and the browser check first. Then the screen loads the new ver
 
 `scripts/ship.sh back` returns to the version before, `list` shows what was sent, `speed` shows how fast each scene really runs on the screen, and `taste` shows what got Like or Less.
 
+### Following GitHub by itself
+
+The TV computer can also fetch new versions on its own. On that computer, in this folder:
+
+    scripts/follow.sh on       # look at GitHub every ten minutes
+    scripts/follow.sh status   # is it on, and what it last did
+    scripts/follow.sh look     # look once, now
+    scripts/follow.sh off      # stop, and remove the timer
+
+`on` sets up a timer of the normal user (systemd); nothing is installed, and it needs only git, curl and python3. Each time, it asks GitHub for the newest commit on `main`. Only when the check in `.github/workflows/check.yml` has passed for that commit does it copy `index.html` and `src/` into `releases/` and name the version in `current.txt`, as `ship.sh` does. `live.html` then proves every scene before the picture fades over. A version the screen refuses is noted and not offered again, and the old one stays. A commit that does not change the page changes nothing on the screen.
+
+The TV computer asks GitHub; nothing reaches into it. `off` removes the timer and leaves the picture, the music and everything else alone. To follow your own copy: `KALEIDOSCOPE_REPO=owner/name scripts/follow.sh on`. The script does not renew itself, `live.html` or `nuc.sh`; `ship.sh` sends those. So far it has run on one computer.
+
 ## For developers
 
     npm test           # the sound analysis, about 20 seconds
