@@ -9,7 +9,7 @@
 - Fireworks, Koi and Lava are drawn anew, with depth: shells that open on the beat over a bay and its reflections, fish over sunlit river stones with a drop on every beat, and a lava lake whose crust breaks open with the bass.
 - Rain, Jellies and Skyline are drawn anew, with depth: drops that ring and splash on a dark lake, jellyfish you can see through, and a city of real towers that pass each other as the camera drifts by.
 - Two more scenes: Marbles (Spaces) and Snow (Lifelike). Dunes and Aurora are drawn anew: real sand hills with moon shadows and wind ripples, and curtains of light that hang over snow mountains and mirror in the lake.
-- A scene far too heavy for the computer is drawn smaller within a second or two instead of after twelve. Nebula, Candles and Shallows start out lighter.
+- A scene far too heavy for the computer is drawn smaller within a second or two instead of after twelve. Nebula, Candles, Shallows, Clouds and Lava start out lighter, and Strings and the star scenes skip what adds nothing to a point.
 - A new part of a song is a chance to go from a drawn scene to a lifelike one, or back.
 - Two new rounds to cycle through: Spaces and Lifelike.
 - More variety in which scene comes next. A scene that has not been on for a whole round is owed a turn, more so the longer it waits, and the plain older scenes no longer win every tie against the newer paintings. The music still decides: a calm scene does not come in loud music. What was shown is remembered when a new version takes over.
