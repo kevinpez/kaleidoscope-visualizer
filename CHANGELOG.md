@@ -9,6 +9,7 @@
 - Fireworks, Koi and Lava are drawn anew, with depth: shells that open on the beat over a bay and its reflections, fish over sunlit river stones with a drop on every beat, and a lava lake whose crust breaks open with the bass.
 - Rain, Jellies and Skyline are drawn anew, with depth: drops that ring and splash on a dark lake, jellyfish you can see through, and a city of real towers that pass each other as the camera drifts by.
 - Two more scenes: Marbles (Spaces) and Snow (Lifelike). Dunes and Aurora are drawn anew: real sand hills with moon shadows and wind ripples, and curtains of light that hang over snow mountains and mirror in the lake.
+- Window has more to look at: lamps with deeper color, a few big drops that hold the whole street upside down, and cars that pass, white lamps one way and red the other, their light drawn down the wet road.
 - A scene far too heavy for the computer is drawn smaller within a second or two instead of after twelve. Nebula, Candles, Shallows, Clouds and Lava start out lighter, and Strings and the star scenes skip what adds nothing to a point.
 - A new part of a song is a chance to go from a drawn scene to a lifelike one, or back.
 - Scenes grow with the song. Skyline, Candles, Snow, Rain, Jellies, Lanterns, Aurora, Koi and Fireworks start sparse and fill up as it goes on, with a step at every new part; a new song starts them over.
