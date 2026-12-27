@@ -804,33 +804,6 @@ vec3 look(vec2 p, float r, float a, float px) {
   return col;
 }`;
 
-// Lava: dark plates adrift on the melt. Bass opens the cracks, and a plate glows with its own note.
-const LAVA = HOT + `
-vec3 look(vec2 p, float r, float a, float px) {
-  vec2 flow = vec2(uDrift.x * .12 + uMorph * .05, uTravel * .35 + uTime * .02);
-  vec2 q = p * 1.55 + flow;
-  q += .32 * vec2(noise(q * 1.1 + uMorph * .12), noise(q * 1.1 + 7. - uMorph * .10));
-  vec3 s = stones(q);
-  float level = texture(uSpec, vec2(s.y, .5)).r;
-  float melt = fbm(q * 3. + vec2(uMorph * .3, -uMorph * .25)), rough = fbm(q * 7. + s.yz * 9.);
-  float wide = .040 + .045 * uBass + .05 * melt, edge = s.x + .05 * (rough - .5);
-  float crack = smoothstep(wide + .02, wide - .02, edge);
-  // The plates: rough rock, lit from the cracks around it.
-  vec3 rock = mix(vec3(.030, .022, .026), pal(.9) * .10, .5) * (.35 + 1.5 * rough);
-  float seam = pow(1. - abs(2. * noise(q * 5.5 + s.yz * 20.) - 1.), 9.);
-  rock += glow(.25 + .5 * level) * level * level * (.16 + .6 * seam + .7 * rough * rough);
-  rock += glow(.35) * exp(-max(edge - wide, 0.) * 17.) * (.16 + .16 * uBass);
-  // The melt between them.
-  vec3 river = glow(.30 + .75 * melt + .10 * uBass) * (.36 + .75 * melt * melt + .20 * uBass);
-  vec3 col = mix(rock, river, crack);
-  for (float i = 0.; i < 2.; i++) {
-    float size = 3.6 + 2. * i;
-    vec2 k = (p * (1. + .1 * i) + flow * .6 + .06 * vec2(sin(uMorph + p.y * 3.), cos(uMorph * .8 + p.x * 3.)) - vec2(0., uTime * .10)) * size;
-    col += starSheet(k, vec2(.3, 1.), i + 33., .8, px * size, .30 + .5 * uHigh) * mix(pal(.4), vec3(1., .6, .25), .7) * (.25 + 2.2 * uHigh);
-  }
-  return col;
-}`;
-
 // Sun: the star's skin boils with the mids, and every note throws a flame from the rim.
 const SUN = HOT + `
 vec3 look(vec2 p, float r, float a, float px) {
@@ -1124,84 +1097,6 @@ vec3 look(vec2 q, vec2 s, float r, float a, float w, float px) {
   }
   // Highs: glints.
   return col + starSheet(s * 9. + uDrift * .1, vec2(1., 0.), 41., .1, px * 9., .4) * (.05 + 1.5 * uHigh);
-}`;
-
-// Fireworks: rockets over a dark sky. Every burst has its note and is as bright as that note sounds.
-const FIREWORKS = STARS + `
-vec3 look(vec2 p, float r, float a, float px) {
-  vec3 col = mix(vec3(.030, .020, .050), vec3(.008, .010, .030), smoothstep(-.9, .5, p.y));
-  col += starSheet(p * 5. + 2., vec2(1., 0.), 9., .1, px * 5., .4) * .2;
-  for (float i = 0.; i < 9.; i++) {
-    float t = uTime / (2.8 + 1.9 * hash2(vec2(i, 3.)).x) + hash2(vec2(i, 7.)).y * 9.;
-    float n = floor(t), f = fract(t);
-    vec2 h = hash2(vec2(i * 13. + n, n * .37 + i));
-    vec2 c = vec2((h.x * 2. - 1.) * 1.5, .10 + .62 * h.y);
-    float level = texture(uSpec, vec2(h.x, .5)).r;
-    if (f < .18) {                                                  // the rocket climbs
-      vec2 d = p - vec2(c.x + .03 * sin(f * 60. + i), mix(-1.1, c.y, sqrt(f / .18)));
-      col += vec3(1., .8, .5) * (exp(-dot(d, d) * 1400.) + .25 * exp(-d.x * d.x * 3000.) * smoothstep(-.16, 0., d.y) * step(d.y, 0.));
-      continue;
-    }
-    float g = (f - .18) / .82, fade = (1. - g) * (1. - g);
-    float R = (.26 + .24 * h.y + .14 * level + .05 * uBass) * (1. - exp(-g * 4.5));
-    vec2 d = p - c; d.y += .16 * g * g;                             // the sparks fall
-    float rr = length(d), ang = atan(d.y, d.x), K = 18. + floor(h.x * 14.);
-    for (float k = 0.; k < 2.; k++) {                               // an outer and an inner ring of sparks
-      float Rk = R * (1. - .42 * k), off = k * PI / K;
-      float ca = (floor((ang - off) / TAU * K) + .5) / K * TAU + off;
-      vec2 e = d - Rk * vec2(cos(ca), sin(ca));
-      float spark = exp(-dot(e, e) * (2600. - 1500. * g));
-      float across = sin(ang - ca) * rr;
-      float trail = exp(-across * across * 9000.) * smoothstep(.45 * Rk, Rk, rr) * step(rr, Rk);
-      float twinkle = .6 + .4 * sin(uTime * 23. + ca * 7. + i);
-      col += mix(pal(h.x + .3 * k), vec3(1.), .25) * (spark * (1.4 + 2.6 * level) * twinkle + trail * .30) * fade;
-    }
-    col += pal(h.x) * exp(-rr * rr * 6.) * .10 * (1. - g) * (1. + 2. * uBass);   // its light in the sky
-  }
-  return col;
-}`;
-
-// Koi: a pond seen from above. The fish are notes; bass makes them swim, highs glitter on the water.
-const KOI = STARS + `
-vec3 look(vec2 p, float r, float a, float px) {
-  float t = uTime * .12 + uTravel * .8;
-  // Water: dark, with moving light on the bottom.
-  vec2 u = p + .02 * vec2(noise(p * 4. + t), noise(p * 4. - t + 7.));
-  float net = pow(1. - abs(2. * fbm(u * 2.6 + vec2(t * .3, -t * .2)) - 1.), 5.);
-  vec3 col = mix(vec3(.010, .060, .070), pal(.6) * .08, .3) * (1. - .3 * r) + vec3(.10, .30, .28) * net * (.05 + .15 * uMid);
-  for (float i = 0.; i < 7.; i++) {
-    vec2 h = hash2(vec2(i, 5.));
-    float ph = t * (.5 + .5 * h.x) + i * 2.1;
-    vec2 c = vec2(1.45 * sin(ph), .78 * sin(ph * 1.31 + i)), v = vec2(1.45 * cos(ph), 1.02 * cos(ph * 1.31 + i));
-    vec2 q = rot(-atan(v.y, v.x)) * (p - c) / (.75 + .5 * h.y);
-    if (abs(q.x) > .45 || abs(q.y) > .2) continue;
-    float level = texture(uSpec, vec2(h.x, .5)).r;
-    q.y += .035 * sin(q.x * 10. + uTime * 3. + uTravel * 20. + i) * smoothstep(.12, -.3, q.x);   // it swims
-    float x = q.x / .22;
-    float wide = x > -1. ? .060 * sqrt(max(0., 1. - x * x)) * (.5 + .5 * smoothstep(-1., .3, x)) : 0.;
-    float body = smoothstep(px * 2., -px * 2., abs(q.y) - wide) * step(-1., x) * step(x, 1.);
-    float tail = smoothstep(px * 2., -px * 2., abs(q.y) - .30 * (-q.x - .19)) * step(q.x, -.19) * step(-.36, q.x);
-    float fins = smoothstep(.012, 0., abs(abs(q.y) - .045 - .5 * (.06 - q.x)) ) * step(.0, q.x) * step(q.x, .09);
-    float blot = smoothstep(.45, .55, noise(q * vec2(16., 30.) + i * 9.));
-    vec3 skin = mix(vec3(.95, .93, .88), mix(vec3(1., .36, .05), pal(h.x), .3), i < 5. ? blot : 1. - .8 * blot);
-    skin *= (.55 + .45 * smoothstep(wide, 0., abs(q.y))) * (.42 + .30 * level + .45 * level * level);
-    col = mix(col, skin, body);
-    col = mix(col, skin * .7 * (.7 + .3 * sin(q.y * 220.)), max(tail, fins * .6) * (1. - body));
-    col += skin * (.03 + .10 * level) * exp(-dot(q, q) * 30.);
-  }
-  // Lily pads float over the fish.
-  vec2 g = p * 1.7 + vec2(.03 * sin(t), 0.), id = floor(g), k = hash2(id + 11.);
-  if (k.x < .42) {
-    vec2 d = fract(g) - .5 - (k - .5) * .5;
-    float rad = .13 + .09 * k.y, len = length(d), an = atan(d.y, d.x) + k.x * 40.;
-    float pad = smoothstep(px * 4., -px * 4., len - rad) * smoothstep(.10, .16, abs(an - TAU * floor(an / TAU + .5)));
-    vec3 leaf = vec3(.05, .26, .09) * (.7 + .3 * sin(an * 14.)) * (.8 + .5 * len / rad);
-    col = mix(col * (1. - .5 * smoothstep(rad * 1.5, rad, len)), leaf, pad);
-    if (k.y > .6) col = mix(col, mix(vec3(1., .75, .85), pal(k.x), .3) * (.6 + .9 * texture(uSpec, vec2(k.x, .5)).r),
-      smoothstep(.045, .035, length(d + .03) * (1. + .25 * sin(atan(d.y + .03, d.x + .03) * 7.))));
-  }
-  // Highs: light on the surface.
-  return col + starSheet(p * 6. + uDrift * .2, vec2(1., 0.), 77., .1, px * 6., .35) * vec3(.8, 1., .95) * (.05 + 2. * uHigh);
 }`;
 
 // Liquid, for psychedelic rock: colored oil between two glass plates on a projector, as at an old concert light show.
@@ -2410,6 +2305,266 @@ vec3 look(vec2 p, float r, float a, float px) {
   return film(col * 1.02);
 }`;
 
+// Fireworks over a bay. Every beat sets one off, in the color of the note that was loudest just then. The smoke stays
+// and is lit by the ones that follow, and the water holds it all.
+const FIREWORKS = SPACE + `
+uniform vec4 uBurst[7];           // for each: seconds since it opened, its pitch, a random number, how strong the beat was
+const float SHORE = -.50;
+float seg(vec2 p, vec2 a, vec2 b, out float h) { vec2 k = p - a, d = b - a; h = clamp(dot(k, d) / max(dot(d, d), 1e-6), 0., 1.); return length(k - d * h); }
+vec3 display(vec2 p, float px, float soft) {
+  vec3 col = mix(vec3(.0018, .0025, .0062), vec3(.0006, .0010, .0034), smoothstep(-.4, .9, p.y));
+  float haze = cloud2(p * vec2(1.3, 1.9) + vec2(uTime * .025, 4.)), wisps = cloud2(p * 3.4 + vec2(uTime * .05, haze * 2.));
+  col += vec3(.004, .003, .0045) * haze * smoothstep(.8, -.4, p.y);
+  for (int i = 0; i < 7; i++) {
+    float g = uBurst[i].x, level = uBurst[i].w; if (g > 4.6) continue;
+    vec2 h = hash2(vec2(uBurst[i].z * 91., 5.)), h2 = hash2(vec2(uBurst[i].z * 57., 9.));
+    vec2 c = vec2((h.x * 2. - 1.) * 1.35, .26 + .48 * h.y);
+    float gold = step(.70, h2.x), big = (.34 + .20 * h2.y + .16 * level) * (1. - .15 * gold), fade = exp(-g * mix(1.25, .75, gold)) * smoothstep(4.6, 3.2, g);
+    vec3 tint = mix(pal(uBurst[i].y), vec3(1., .52, .16), gold * .8); float most = max(tint.r, max(tint.g, tint.b)) + .001; tint = pow(tint / most, vec3(1.8)) * (.55 + .45 * most);
+    float slow = mix(3.0, 2.1, gold), fall = mix(.050, .085, gold), Rn = big * (1. - exp(-g * slow)), lag = min(g, mix(.42, .85, gold)) * (.35 + .65 * exp(-g * .7)), Rt = big * (1. - exp(-(g - lag) * slow));
+    vec2 d = p - c, drop = vec2(.012 * g, -fall * g * g), was = vec2(.012 * (g - lag), -fall * (g - lag) * (g - lag));
+    float far = length(d - drop);
+    // Its light on the smoke and in the air around it.
+    float near = exp(-dot(d, d) * 5.5), rise = smoothstep(0., .22, g);
+    col += (tint * near * (.012 + .16 * wisps * wisps) * exp(-g * 1.4) * (.6 + .8 * level) + tint * exp(-dot(d, d) * 1.3) * .012 * exp(-g * 2.)) * rise;
+    float puff = exp(-pow(length(d - drop * .4) / (big * .85) - .55, 2.) * 7.) * smoothstep(.35, .80, wisps) * smoothstep(.2, 1.2, g) * smoothstep(4.6, 2.2, g);
+    col = mix(col, col * .8 + vec3(.012, .011, .014), puff * .6);
+    if (far > Rn + .16) continue;
+    float rim_ = smoothstep(Rn + .16, Rn + .05, far);
+    float ang = atan(d.y - drop.y, d.x - drop.x);
+    for (float k = 0.; k < 4.; k++) {
+      // Sparks of a round shell seen from the side: many near the rim, some coming toward you.
+      float K = floor(mix(25., 11., k / 3.) + 6. * h2.y), id = floor((ang + PI) / TAU * K + k * .37); vec2 j = hash2(vec2(mod(id, K) + k * 41., uBurst[i].z * 77.));
+      float A = (id + .5 - k * .37 + (j.x - .5) * .62) / K * TAU - PI, s = sqrt(1. - pow((k + .15 + .7 * j.y) / 4.2, 2.)) * (.94 + .12 * j.y);
+      vec2 way = vec2(cos(A), sin(A)); float along;
+      float dist = seg(d, way * Rt * s + was, way * Rn * s + drop, along), wide = .0011 + soft + px * .75;
+      float head = smoothstep(.0, 1., along), glitter = mix(1., .35 + 1.3 * step(.55, hash2(vec2(floor(uTime * 22.) + j.x * 60., id + k * 9.)).x), smoothstep(.9, 1.8, g));
+      float line = exp(-pow(dist / wide, 2.)) + .10 * exp(-dist / (wide * 4.));
+      vec3 hot = mix(tint, vec3(1., .93, .82), .55 * exp(-g * 5.) + .16 * head);
+      col += hot * line * head * head * glitter * fade * (.6 + .9 * level) * rim_ * (.18 + .82 * smoothstep(.0, .45, g)) * mix(1., .0012 / (.0012 + soft), .6);
+    }
+    col += mix(tint, vec3(1., .95, .9), .7) * exp(-dot(d, d) * 900. / (1. + g * 20.)) * exp(-g * 7.) * .30 * smoothstep(0., .08, g);
+  }
+  return col;
+}
+vec3 look(vec2 p, float r, float a, float px) {
+  p.y -= .02 * sin(uTime * .07);
+  float hill = SHORE + .035 + .10 * smoothstep(.2, 1.7, abs(p.x + .3)) * (.4 + n2(vec2(p.x * 2.2, 3.))) + .018 * n2(vec2(p.x * 11., 8.));
+  vec3 col;
+  if (p.y > SHORE) {
+    col = display(p, px, 0.);
+    float land = smoothstep(hill + px, hill - px, p.y);
+    // The town along the shore.
+    vec2 g = vec2(p.x * 61., (p.y - SHORE) * 74.), id = floor(g), k = hash2(id + 3.);
+    float lamp = step(k.x, .30 * smoothstep(5., .0, id.y)) * smoothstep(.36, .05, length(fract(g) - .3 - .4 * k.yx)) * (.4 + .6 * heard(k.y));
+    vec3 sky = vec3(0.); for (int i = 0; i < 7; i++) sky += pal(uBurst[i].y) * exp(-uBurst[i].x * 1.8) * smoothstep(0., .22, uBurst[i].x) * .0045 * (1. + uBurst[i].w);
+    col = mix(col, vec3(.0009, .0011, .0018) + sky * (.35 + .65 * n2(p * 34.)) + mix(vec3(1., .55, .22), vec3(1., .85, .65), k.y) * lamp * .5 * (.15 + k.y * k.y), land);
+  } else {
+    // Dark water with a slow chop: what it mirrors is drawn out toward you.
+    float deep = SHORE - p.y, z = 1. / (deep + .035);
+    vec2 w = vec2(p.x * z * 1.6, z * 3.2 + uTime * .32);
+    float s1 = n2(w * vec2(.9, 1.)) - .5, s2 = n2(w * vec2(2.3, 2.6) + 7.) - .5, s3 = n2(w * vec2(5.5, 6.) + uTime * .4) - .5, big = 1. + .9 * uBass;
+    vec2 m = vec2(p.x + (s1 * .035 + s2 * .030 + s3 * .015) * (.4 + 1.6 * deep) * big, SHORE + deep * 1.02 + (s1 * .10 + s2 * .13 + s3 * .07) * (.25 + deep) * big);
+    col = display(m, px * 1.5, .0022 + .010 * deep) * mix(.78, .34, smoothstep(.0, .55, deep));
+    vec2 g = vec2(m.x * 61., 1.); vec2 id = floor(g), k = hash2(id + 3.);
+    col += mix(vec3(1., .55, .22), vec3(1., .85, .65), k.y) * step(k.x, .30) * smoothstep(.40, .0, abs(fract(g.x) - .3 - .4 * k.y)) * exp(-deep * 9.) * (.05 + .06 * heard(k.y)) * (.6 + 1.6 * s2);
+    col += vec3(.0006, .0009, .0017);
+    // Glints on the chop.
+    float glint = smoothstep(.30, .46, s2 + s3 * .5); col *= 1. + 1.5 * glint;
+  }
+  return film(col * 4.6);
+}`;
+
+// Koi: a garden pond from above, clear to the stones on its floor. The fish are notes and brighten with them; bass makes
+// them swim, and a beat falls into the water as a drop.
+const KOI = SPACE + `
+uniform vec4 uBurst[7];           // for each beat: seconds since it, its pitch, a random number, how strong it was
+// Height of the surface: a breath of wind, and the rings of the last four drops.
+float top(vec2 x) {
+  float h = .55 * n2(x * 2.6 + uTime * .22) + .30 * n2(x * 5.4 - uTime * .31 + 5.) + .12 * n2(x * 11. + uTime * .6);
+  for (int i = 0; i < 4; i++) {
+    float t = uBurst[i].x; if (t > 4.) continue;
+    vec2 c = (hash2(vec2(uBurst[i].z * 83., 3.)) * 2. - 1.) * vec2(1.4, .75); float q = length(x - c) - t * .42;
+    h += (.45 + .6 * uBurst[i].w) * sin(q * 46.) * exp(-q * q * 130.) * exp(-t * 1.5);
+  }
+  return h;
+}
+vec4 pebble(vec2 x) {
+  vec2 i = floor(x), f = fract(x), own = vec2(0.); float near = 9., next = 9.;
+  for (int k = 0; k < 9; k++) { vec2 g = vec2(k % 3 - 1, k / 3 - 1), h = textureLod(uNoise, (i + g + .5) / 256., 0.).rb; vec2 d = g + .12 + .76 * h - f; float l = length(d * mix(vec2(1., 1.25), vec2(1.25, 1.), h.x)); if (l < near) { next = near; near = l; own = i + g; } else next = min(next, l); }
+  return vec4(clamp((next - near) * 1.6, 0., 1.), textureLod(uNoise, (own + 90.5) / 256., 0.).rbb);
+}
+float net(vec2 x) {
+  float go = uTime * .30; x += .30 * vec2(n2(x * 1.1 + go), n2(x * 1.1 + 17. - go)); float v = 0.;
+  for (float i = 0.; i < 2.; i++) { vec2 k = rot(.6 + i * 1.9) * x * (1.7 + 1.1 * i) + vec2(go * (1. - 2. * i), go * .6); v += pow(1. - abs(2. * n2(k + .7 * vec2(n2(k * 1.7 + go), n2(k * 1.7 + 5.))) - 1.), 8.) * (1. - .35 * i); }
+  return v;
+}
+// One fish in its own space, nose to the right. rgb and how solid it is; z: how round it stands there.
+vec4 fish(vec2 q, float i, vec2 h, float level, float soft, out float lift) {
+  lift = 0.;
+  float sway = .040 * sin(q.x * 9. - uTime * 3.2 - uTravel * 22. + i * 2.) * smoothstep(.16, -.34, q.x); q.y += sway;
+  float x = (q.x + .235) / .47, wide = x > 0. && x < 1. ? .165 * pow(x, .62) * pow(1. - x, .48) * (1. - .22 * smoothstep(.82, 1., x)) + .006 : 0.;
+  float v = q.y / max(wide, .001), body = smoothstep(soft, -soft, abs(q.y) - wide) * step(0., x) * step(x, 1.);
+  lift = body * sqrt(max(1. - v * v, 0.));
+  // Skin: white, with patches of red-orange, on some with black.
+  vec2 s = vec2(q.x * 9. + i * 7., v * 1.1 + i); float red = smoothstep(.47, .53, cloud2(s * .8)), ink = smoothstep(.60, .64, cloud2(s * 1.5 + 9.)) * step(.55, h.y);
+  vec3 white = vec3(.93, .90, .84), orange = mix(vec3(.95, .23, .035), pal(h.x), .28);
+  vec3 skin = mix(white, orange, i > 4.5 ? 1. - .85 * red : red); skin = mix(skin, vec3(.030, .028, .034), ink * .92);
+  vec2 sc = vec2(q.x * 74., v * 6.5); sc.x += .5 * mod(floor(sc.y), 2.); float scale = length(fract(sc) - vec2(.35, .5));
+  skin *= 1. - .20 * smoothstep(.36, .56, scale) * smoothstep(.95, .75, abs(v)) * smoothstep(.86, .70, x);
+  skin *= .30 + .78 * lift;
+  float eye = length(vec2(q.x - .185, abs(q.y) - .031)); skin = mix(skin, vec3(.01), smoothstep(.0085, .0060, eye));
+  skin += vec3(.9, 1., 1.) * exp(-pow((v + .28) * 3.6, 2.)) * smoothstep(.1, .3, x) * smoothstep(1., .85, x) * .16;                      // wet back
+  // Fins: thin, ribbed, half clear.
+  float u = -(q.x + .215), tail = smoothstep(soft, -soft, abs(q.y - .02 * sin(uTime * 3.2 + i)) - .012 - .46 * u * (1. - .9 * u) ) * step(0., u) * smoothstep(.170, .150, u + .10 * (1. - abs(q.y) * 9.) * step(abs(q.y), .1));
+  vec2 f = vec2(q.x - .085, abs(q.y) - .045); f = rot(-.65 - .25 * sin(uTime * 1.7 + i * 3.)) * f; float fan = smoothstep(soft, -soft, max(length(f * vec2(.55, 1.) + vec2(.035, 0.)) - .052, -f.x * 1. - .10)) * step(f.x, .02) * step(0., abs(q.y) - .03);
+  float ribs = .75 + .25 * sin(atan(q.y, u + .06) * 46.);
+  float fin = max(tail * .72 * ribs, fan * .55 * (.8 + .2 * sin(atan(f.y, f.x) * 40.)));
+  vec3 finSkin = mix(white, orange, .35) * .62;
+  float solid = max(body, fin);
+  return vec4(mix(finSkin, skin, body) * (.62 + .45 * level + .75 * level * level), solid);
+}
+vec3 look(vec2 p, float r, float a, float px) {
+  // The surface bends what is under it.
+  vec2 e = vec2(.012, 0.); float s0 = top(p); vec2 n = vec2(top(p + e) - s0, top(p + e.yx) - s0) / e.x;
+  vec2 u = p + n * .0105;
+  float go = uTime * .10 + uTravel * .85;
+  // The floor: river stones, moss between them, and the net of light.
+  vec4 st = pebble(u * 4.6), sm = pebble(u * 11. + 7.);
+  float dome = smoothstep(0., .55, st.x); vec3 rock = mix(vec3(.070, .072, .060), vec3(.17, .145, .11), st.y) * mix(.75, 1.3, st.z);
+  vec3 bed = mix(mix(vec3(.030, .036, .022), vec3(.10, .09, .07), sm.y) * (.35 + .8 * smoothstep(0., .4, sm.x)), rock * (.35 + .85 * dome) * (.85 + .3 * n2(u * 60.)), smoothstep(.06, .16, st.x) * step(.30, st.z));
+  bed = mix(bed, vec3(.022, .050, .018), .55 * smoothstep(.45, .75, cloud2(u * 1.7 + 3.)));
+  float light = net(u * 1.35);
+  vec3 lit = vec3(.80, .92, .82) * (.62 + .30 * uMid) + vec3(1.35, 1.3, 1.0) * light * (.75 + .9 * uBass);
+  vec3 col = bed * lit * 1.35; float dark = 1.;
+  vec4 all[8]; float up[8];
+  for (float i = 0.; i < 8.; i++) {
+    vec2 h = hash2(vec2(i, 5.)); float ph = go * (.45 + .4 * h.x) + i * 2.1 + .3 * sin(go * .3 + i);
+    vec2 c = vec2(1.38 * sin(ph), .74 * sin(ph * 1.31 + i)), v = vec2(1.38 * cos(ph), .97 * cos(ph * 1.31 + i));
+    float level = heard(h.x), size = .82 + .55 * h.y; mat2 turn = rot(-atan(v.y, v.x)); vec2 q = turn * (u - c) / size;
+    // Its shadow lies on the stones, a little to the side and soft.
+    vec2 k = turn * (u - c - vec2(.075, -.085)) / size; float x = (k.x + .235) / .47; 
+    dark *= 1. - .62 * smoothstep(.055, -.030, abs(k.y + .02 * sin(k.x * 9. - uTime * 3.2 + i * 2.)) - .10 * smoothstep(-.1, .5, x) * smoothstep(1.15, .6, x)) * step(-.3, x) * step(x, 1.2);
+    int m = int(i); all[m] = vec4(0.); up[m] = 0.;
+    if (abs(q.x) < .42 && abs(q.y) < .17) all[m] = fish(q, i, h, level, px * 1.3 / size, up[m]);
+  }
+  col *= dark;
+  vec3 murk = mix(vec3(.012, .040, .034), pal(.6) * .045, .2);
+  col = mix(murk, col, .58);
+  for (int i = 0; i < 8; i++) col = mix(col, mix(murk, all[i].rgb * (lit * .42 + .16), .93), all[i].a);
+  // The surface itself: a pale sky with the dark of trees in it, and the sun broken on the ripples.
+  vec3 N = normalize(vec3(-n * .055, 1.)); float tree = smoothstep(.42, .60, cloud2((p + N.xy * 2.4) * .9 + 12.));
+  vec3 sky = mix(vec3(.42, .56, .66), vec3(.030, .050, .040), tree);
+  col = mix(col, sky, .025 + .06 * smoothstep(.3, 1.6, r) + .40 * clamp(length(N.xy) - .10, 0., .5));
+  float sun = pow(max(dot(N, normalize(vec3(.17, .21, 1.))), 0.), 900.); col += vec3(1.5, 1.4, 1.15) * sun * (.35 + 1.9 * uHigh);
+  // Lily pads lie on the water and shade it.
+  for (float z = 0.; z < 2.; z++) {
+    vec2 g = p * (1.55 + .5 * z) + vec2(.05 * sin(uTime * .11 + z), .04 * sin(uTime * .09)) + z * 5.3, id = floor(g), k = hash2(id + 11. + z * 7.);
+    float edge = length((id + .5 - z * 5.3) / (1.55 + .5 * z) * vec2(.72, 1.1)); if (k.x > .03 + .62 * smoothstep(.62, 1.05, edge + .25 * n2(id * .7 + z * 9.))) continue;
+    vec2 d = fract(g) - .5 - (k - .5) * mix(.62, .16, k.y); float rad = .15 + .20 * k.y * k.y + .04 * k.x, an = atan(d.y, d.x) + k.x * 40.; an = an - TAU * floor(an / TAU + .5);
+    float len = length(d) * (1. + .018 * sin(an * 9. + k.y * 9.)), cut = abs(an) * len - .022 - .05 * len;
+    float shade = smoothstep(rad + .10, rad - .06, length(d - vec2(-.05, .055))); col *= 1. - .42 * shade;
+    float pad = smoothstep(px * 2., -px * 2., len - rad) * smoothstep(-px, px * 3., cut);
+    float vein = smoothstep(.055, .0, abs(fract(an / TAU * 17.) - .5) * len * 3.) * smoothstep(.02, .10, len);
+    vec3 leaf = mix(vec3(.030, .105, .028), vec3(.075, .175, .040), cloud2(d * 9. + id)) * (.72 + .5 * len / rad); leaf = mix(leaf, vec3(.13, .23, .08), vein * .4);
+    leaf = mix(leaf, vec3(.24, .13, .06), smoothstep(.90, 1., len / rad) * .7) * (.80 + .35 * dot(normalize(d + 1e-3), vec2(.5, .6)) * smoothstep(.5, 1., len / rad));
+    leaf += vec3(.55, .62, .58) * pow(clamp(cloud2(d * 5. + id * 3.) * 1.2, 0., 1.), 6.) * .35;                          // its waxy shine
+    vec2 bead = d - vec2(.06, -.03); leaf += vec3(1.) * exp(-dot(bead - vec2(-.006, .008), bead - vec2(-.006, .008)) * 22000.) * .8 * step(.5, k.y);
+    col = mix(col, leaf * 1.25, pad);
+    if (k.y > .78) {
+      // A lotus: three rounds of petals, open wider with its note.
+      float v = heard(k.x * 2.); vec2 b = d - vec2(-.02, .02); float ba = atan(b.y, b.x), bl = length(b);
+      for (float w = 0.; w < 3.; w++) {
+        float R = (.150 - .040 * w) * (.85 + .25 * v), pa = ba * 8. / TAU + w * .5 + k.y, pt = abs(fract(pa) - .5) * 2.;
+        float shape = R * (.42 + .58 * pow(1. - pt, .55)); float in_ = smoothstep(px * 2., -px * 2., bl - shape);
+        vec3 petal = mix(vec3(.95, .82, .86), mix(vec3(.90, .28, .46), pal(k.x), .3), smoothstep(.25, 1., bl / R)) * (.55 + .45 * smoothstep(0., .5, bl / R)) * (1. - .30 * pow(pt, 3.)) * (.70 + .10 * w + .45 * v);
+        col = mix(col * (1. - .30 * smoothstep(shape + .025, shape, bl)), petal, in_);
+      }
+      col = mix(col, vec3(.95, .66, .14) * (.7 + .5 * n2(b * 200.)), smoothstep(.024, .018, bl));
+    }
+  }
+  return film(col * .74);
+}`;
+
+// Lava: the crust of a lava lake at night, breaking and closing. Bass opens the cracks, every plate lets its own note
+// through its pores, and in the distance the vent throws as high as the middle notes sound.
+const LAVA = SPACE + `
+// Hot rock by temperature, 0 to 1: dull red, orange, yellow. The colors of the set only lean on it.
+vec3 heat(float t) { t = max(t, 0.); vec3 c = vec3(1.35 * pow(t, 1.15), .52 * pow(t, 2.5), .16 * pow(t, 5.2)); return mix(c, pal(.05 + .4 * t) * t * t * .8, .16); }
+// x: distance to the nearest crack, yz: the plate's own random numbers
+vec3 plate(vec2 x) {
+  vec2 i = floor(x), f = fract(x), best = vec2(0.), own = vec2(0.); float near = 9., edge = 9.;
+  for (int k = 0; k < 9; k++) { vec2 g = vec2(k % 3 - 1, k / 3 - 1), d = g + .12 + .76 * textureLod(uNoise, (i + g + .5) / 256., 0.).rb - f; float l = dot(d, d); if (l < near) { near = l; best = d; own = i + g; } }
+  for (int k = 0; k < 9; k++) { vec2 g = vec2(k % 3 - 1, k / 3 - 1), d = g + .12 + .76 * textureLod(uNoise, (i + g + .5) / 256., 0.).rb - f, m = d - best; if (dot(m, m) > 1e-4) edge = min(edge, dot(.5 * (d + best), normalize(m))); }
+  return vec3(edge, textureLod(uNoise, (own + 40.5) / 256., 0.).rb);
+}
+vec2 flow(vec2 x) { return x * .62 + vec2(uTime * .010, uTime * .035 + uTravel * .22) + .20 * vec2(n2(x * .9), n2(x * .9 + 7.)); }
+float wide() { return .045 + .050 * uBass + .02 * uFeel.x; }
+// Height of the crust, and what is there.
+float ground(vec2 x, out vec3 s) {
+  s = plate(flow(x)); float lip = s.x + .05 * (n2(x * 5.) - .5);
+  float up = smoothstep(wide() * .55, wide() * 1.5 + .05, lip);
+  return up * (.115 + .06 * s.y + .055 * n2(x * 2.6) + .030 * n2(x * 7.) + .030 * exp(-max(lip - wide(), 0.) * 14.));
+}
+vec3 far(vec2 p, vec3 d, float px) {
+  // The vent against the night, its smoke lit from below.
+  float glow = exp(-length((p - vec2(.42, .20)) * vec2(.8, 1.1)) * 2.4), up = d.y;
+  float sm = cloud2(vec2(p.x * 1.4 + .3 * p.y, p.y * 1.7 - uTime * .035) + .5 * n2(p * 2. + uTime * .03));
+  vec3 col = mix(vec3(.012, .009, .013), vec3(.0025, .003, .007), smoothstep(0., .6, up));
+  col += heat(.62) * smoothstep(.38, .85, sm) * (.05 + .55 * glow) * (.55 + .7 * uBass);
+  float side = abs(p.x - .42), cone = .20 - .34 * pow(side, .82) + .012 * n2(vec2(p.x * 16., 2.)), y = p.y + .06;
+  // The fountain: sparks thrown up and falling back.
+  float tall = .10 + .42 * uMid + .12 * uFeel.x;
+  for (float i = 0.; i < 26.; i++) {
+    vec2 h = hash2(vec2(i, 31.)); float t = fract(uTime * (.42 + .25 * h.x) + h.y * 7.), n = floor(uTime * (.42 + .25 * h.x) + h.y * 7.); vec2 k = hash2(vec2(i, n + 2.));
+    vec2 at_ = vec2(.42 + (k.x - .5) * .42 * t, .11 + tall * (.5 + .7 * k.y) * 4. * t * (1. - t) - .06), v = vec2((k.x - .5) * .42, tall * (.5 + .7 * k.y) * 4. * (1. - 2. * t)) * .055, m = p - at_ + v;
+    float s = clamp(dot(m, v) / dot(v, v), 0., 1.), q = length(m - v * s);
+    col += heat(1. - .5 * t) * (exp(-pow(q / (.0028 + px), 2.)) * 1.5 + .012 / (1. + q * q * 9000.)) * (1. - t);
+  }
+  col += heat(.8) * exp(-pow(side / .035, 2.)) * exp(-pow((p.y - .06) / (tall * .6 + .05), 2.)) * .9;
+  float land = smoothstep(cone + px, cone - px, y); vec3 rock = vec3(.0035, .0030, .0040) + heat(.5) * .02 * n2(p * vec2(30., 18.)) * glow;
+  // Streams down its side.
+  float s1 = abs(p.x - .42 + .10 * (.14 - p.y) + .018 * sin(p.y * 40.)), s2 = abs(p.x - .42 - .26 * (.14 - p.y) - .014 * sin(p.y * 33. + 2.));
+  rock += heat(.85) * (exp(-pow(s1 / .006, 2.)) + .7 * exp(-pow(s2 / .005, 2.))) * (.5 + .5 * n2(vec2(p.y * 40. + uTime * .8, 3.))) * smoothstep(-.04, .10, p.y) + heat(.5) * .12 * (exp(-s1 * 30.) + exp(-s2 * 30.));
+  return mix(col, rock, land);
+}
+vec3 look(vec2 p, float r, float a, float px) {
+  p.x += .004 * (n2(vec2(p.x * 9., p.y * 14. - uTime * 1.6)) - .5) * smoothstep(.0, -.7, p.y) * 2.;                          // hot air
+  vec3 eye = vec3(.15 * sin(uTime * .06), 1.02 + .06 * sin(uTime * .09), 0.), d = normalize(vec3(p.x, p.y - .20, 1.35));
+  if (d.y > -.035) return film(far(p - vec2(0., .165), d, px) * 1.7);
+  float t = (eye.y - .27) / -d.y, h = 1., last = t; vec3 s, q;
+  for (int i = 0; i < 22; i++) { q = eye + d * t; h = q.y - ground(q.xz, s); if (h < .0015 * t) break; last = t; t += max(h * .62 / max(-d.y, .30), .003 * t); }
+  if (h < 0.) for (int i = 0; i < 4; i++) { float mid = .5 * (last + t); q = eye + d * mid; if (q.y < ground(q.xz, s)) t = mid; else last = mid; }
+  q = eye + d * t;
+  float foot = t * px / 1.35, e = max(.010, foot * 1.5); vec3 sx, sz;
+  float h0 = ground(q.xz, s); vec3 n = normalize(vec3(h0 - ground(q.xz + vec2(e, 0.), sx), e, h0 - ground(q.xz + vec2(0., e), sz)));
+  float lip = s.x + .05 * (n2(q.xz * 5.) - .5), level = heard(s.z), open = smoothstep(wide() * 1.25, wide() * .45, lip);
+  // A beat pushes hot melt up through the cracks, outward from you.
+  vec4 ring = exp(-pow((length(q.xz - eye.xz) - 1. - uRipples * 4.5) * .9, vec4(2.))) * exp(-uRipples * 1.4); float beat = dot(ring, vec4(1.));
+  // Ropes and blisters in the skin.
+  float rope = n2(q.xz * vec2(5., 5.) + 2.6 * n2(q.xz * 2.2)), fine = cloud2(q.xz * 13.) , fold = 1. - abs(2. * n2(vec2(rope * 7., s.y * 9.) + q.xz * 1.5) - 1.);
+  vec3 skin = mix(vec3(.010, .009, .011), vec3(.034, .030, .033), fine * fold); n = normalize(n + vec3(fine - .5, 0., rope - .5) * .55 * exp(-t * .10));
+  vec3 L = normalize(vec3(.42, .22, 1.)), V = -d;
+  vec3 col = skin * (vec3(.05, .055, .08) * (.4 + .6 * n.y) + heat(.50) * (.03 + .08 * uBass) * max(dot(n, L), 0.));
+  col += (heat(.6) * .045 + vec3(.014, .017, .026)) * pow(max(dot(n, normalize(L + V)), 0.), 22.) * (.5 + fine);
+  // Light from the cracks on the plates' edges, and heat through the pores.
+  col += heat(.58 + .15 * uBass) * exp(-max(lip - wide(), 0.) * 19.) * (.10 + .16 * uBass + .30 * beat) * (.3 + 1.1 * fine * fold);
+  float pore = pow(1. - abs(2. * n2(q.xz * 3.1 + s.yz * 20. + .6 * rope) - 1.), 16.) * smoothstep(.35, .75, fine) + .35 * pow(1. - abs(2. * n2(q.xz * 15. + s.zy * 9.) - 1.), 13.);
+  col += heat(.42 + .50 * level) * pore * level * level * .75 * smoothstep(6., 1., t * .55);
+  // The melt: brightest where it wells up, skinning over in darker rafts.
+  vec2 m = q.xz * 3.4 + vec2(uTime * .10, -uTime * .16); float mix_ = cloud2(m + 1.4 * n2(m * .7)), raft = smoothstep(.50, .68, cloud2(m * 1.7 + 5.)) * .55;
+  vec3 melt = heat(clamp(.44 + .52 * mix_ + .16 * uBass + .22 * beat - raft, .15, 1.15)) * (.95 + .55 * uBass + .5 * beat);
+  col = mix(col, melt, open);
+  // Smoke lies over the far lake, lit from under it.
+  float dim = 1. - exp(-pow(t / 11., 1.7)); col = mix(col, heat(.46) * (.05 + .05 * uBass) + vec3(.004, .004, .007), dim);
+  // Embers.
+  for (float i = 0.; i < 3.; i++) {
+    float z = 2.6 + 1.7 * i; vec2 x = (p + .05 * vec2(sin(uTime * .7 + p.y * 4. + i), 0.)) * z - vec2(uTime * .06, uTime * (.30 + .08 * i) + uTravel * .8) + i * 4., id = floor(x), k = hash2(id + i * 13.);
+    float dist = length((fract(x) - .25 - .5 * k) * vec2(1., .8)); col += heat(.9) * exp(-pow(dist / (.020 + px * z), 2.)) * step(k.x, .22 + .35 * uHigh) * (.35 + 1.4 * uHigh) * (.5 + .5 * sin(uTime * 9. + k.y * 40.));
+  }
+  return film(col * 1.25);
+}`;
+
 // real: 1 for a lifelike scene, less for one half way. echo: how much of the picture stays behind and is carried outward.
 const SCENES = [
   { name: 'Glass', group: 'Mirrors', code: GLASS + MIRRORS },
@@ -2417,7 +2572,7 @@ const SCENES = [
   { name: 'Lace', group: 'Mirrors', code: LACE + MIRRORS },
   { name: 'Crystal', group: 'Mirrors', code: CRYSTAL + MIRRORS },
   { name: 'Warp', group: 'Stars', code: WARP + OPEN, echo: .25 },
-  { name: 'Nebula', group: 'Stars', code: NEBULA + OPEN },
+  { name: 'Nebula', group: 'Stars', code: NEBULA + OPEN, size: .85 },
   { name: 'Galaxy', group: 'Stars', code: GALAXY + OPEN },
   { name: 'Tunnel', group: 'Classics', code: TUNNEL + OPEN },
   { name: 'Waves', group: 'Classics', code: WAVES + OPEN, echo: 1 },
@@ -2430,7 +2585,7 @@ const SCENES = [
   { name: 'Rain', group: 'Places', code: RAIN + OPEN },
   { name: 'Skyline', group: 'Places', code: SKYLINE + PLACE },
   { name: 'Fire', group: 'Places', code: FIRE + PLACE },
-  { name: 'Lava', group: 'Places', code: LAVA + PLACE },
+  { name: 'Lava', group: 'Places', code: LAVA + PLACE, real: .9, size: .62 },
   { name: 'Sun', group: 'Stars', code: SUN + PLACE },
   { name: 'Smoke', group: 'Places', code: SMOKE + PLACE },
   { name: 'Neon', group: 'Places', code: NEON + PLACE },
@@ -2439,8 +2594,8 @@ const SCENES = [
   { name: 'Jellies', group: 'Places', code: JELLIES + PLACE },
   { name: 'Lanterns', group: 'Places', code: LANTERNS + PLACE },
   { name: 'Peacock', group: 'Mirrors', code: PEACOCK + MIRRORS },
-  { name: 'Fireworks', group: 'Places', code: FIREWORKS + PLACE },
-  { name: 'Koi', group: 'Places', code: KOI + PLACE },
+  { name: 'Fireworks', group: 'Places', code: FIREWORKS + PLACE, real: .8, size: .8 },
+  { name: 'Koi', group: 'Places', code: KOI + PLACE, real: 1, size: .68 },
   { name: 'Meadow', group: 'Places', code: MEADOW + PLACE },
   { name: 'Wires', group: 'Places', code: WIRES + PLACE },
   { name: 'Quilt', group: 'Classics', code: QUILT + PLACE },
@@ -2453,9 +2608,9 @@ const SCENES = [
   { name: 'Blocks', group: 'Spaces', code: BLOCKS + PLACE, real: .8, size: .8 },
   { name: 'Clouds', group: 'Lifelike', code: CLOUDS + PLACE, real: 1, size: .55 },
   { name: 'Avenue', group: 'Spaces', code: AVENUE + PLACE, real: .8, size: .7 },
-  { name: 'Candles', group: 'Lifelike', code: CANDLES + PLACE, real: 1, size: .7 },
+  { name: 'Candles', group: 'Lifelike', code: CANDLES + PLACE, real: 1, size: .64 },
   { name: 'Nave', group: 'Spaces', code: NAVE + PLACE, real: .9, size: .65 },
-  { name: 'Shallows', group: 'Lifelike', code: SHALLOWS + PLACE, real: 1, size: .7 },
+  { name: 'Shallows', group: 'Lifelike', code: SHALLOWS + PLACE, real: 1, size: .62 },
 ];
 const GROUPS = ['Mirrors', 'Stars', 'Classics', 'Places', 'Spaces', 'Lifelike'];
 // The full round never shows two scenes of one group in a row.
@@ -2886,6 +3041,13 @@ function listen(now, dt) {
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const motion = { turn: 0, kick: 0, tumble: 0.4, morph: 3, travel: 0, zoom: 1, dx: 2.3, dy: 7.1, side: 1, jolt: 0 };
 const ripples = [9, 9, 9, 9];
+// The last fireworks: [seconds since it opened, pitch, a random number, strength]. Each beat sets one off, and a slow clock in music without beats.
+const bursts = Array.from({ length: 7 }, (_, i) => [0.4 + i * 0.7, (i * 0.37) % 1, (i * 0.618) % 1, 0.4]);
+function launch() {
+  let best = 0;
+  for (let i = 1; i < BANDS; i++) if (spectrum[i] * (0.6 + 0.8 * Math.random()) > spectrum[best]) best = i;
+  bursts.pop(); bursts.unshift([0, best / BANDS, Math.random(), clamp(0.3 + 0.7 * levels.bass)]);
+}
 const beatMark = { kind: 0, turn: 0.6 };   // kind: 0 drop, 1 breath, 2 crossing wave, 3 flower, 4 closing ring
 let colors = PALETTES[settings.palette].c.map(rgb);
 // Where each palette belongs: [energy, minor].
@@ -2912,6 +3074,7 @@ function beat() {
   heard.sinceBeat = 0; beats++; levels.beat = 1;
   ripples.pop(); ripples.unshift(0);
   motion.kick += motion.side * 0.55;
+  if (bursts[0][0] > 0.45) launch();
 }
 // A phrase ended: the turning changes side and beats leave another mark, so changes land where the music has one.
 function phraseEnds() {
@@ -2933,6 +3096,8 @@ function move(dt) {
   motion.dx += m * dt * 0.05; motion.dy += m * dt * 0.032;
   motion.zoom += (1 + 0.36 * m * levels.bass - motion.zoom) * ease(14, dt);
   for (let i = 0; i < 4; i++) ripples[i] = Math.min(9, ripples[i] + dt);
+  for (const b of bursts) b[0] = Math.min(9, b[0] + dt);
+  if (bursts[0][0] > 2.4 - mood.energy) launch();
   tone += (settings.tone - tone) * ease(8, dt);
   const goal = PALETTES[settings.follow ? moodPalette(dt) : settings.palette].c;
   colors.forEach((c, i) => rgb(goal[i]).forEach((v, k) => { c[k] += (v - c[k]) * ease(settings.follow ? 0.25 : 3, dt); }));
@@ -2945,11 +3110,12 @@ let lateRun = { frames: 0, late: 0 }, strikes = 0, drawn = [1, 1];
 function lighten(ms) {
   if (stage.iris < 9 || stage.time < 3 || document.hidden) { lateRun = { frames: 0, late: 0 }; if (stage.iris < 9) strikes = 0; return; }
   lateRun.frames++; if (ms > 25 && ms < 2000) lateRun.late++;
-  if (lateRun.frames < 360) return;
+  const heavy = lateRun.late > 45;   // far too much: do not wait out the stretch
+  if (lateRun.frames < 360 && !heavy) return;
   const name = SCENES[stage.now].name, most = SCENES[stage.now].size || 1;   // size: a heavy scene starts smaller
   light[name] = Math.min(light[name] || 1, most);
-  // Two slow stretches in a row lower it; a clean stretch lets it grow back, so one bad moment is not kept forever.
-  if (lateRun.late > 7) { if (++strikes >= 2) { light[name] = Math.max(0.7 * most, light[name] - 0.06); strikes = 0; } }
+  // Two slow stretches in a row lower it, a very slow one at once; a clean stretch lets it grow back, so one bad moment is not kept forever.
+  if (lateRun.late > 7) { if (heavy || ++strikes >= 2) { light[name] = Math.max(0.65 * most, light[name] - (heavy ? 0.1 : 0.06)); strikes = 0; } }
   else { strikes = 0; if (lateRun.late <= 1 && light[name] < most) light[name] = Math.min(most, light[name] + 0.03); }
   lateRun = { frames: 0, late: 0 };
 }
@@ -2963,6 +3129,7 @@ function drawScene(which, now, radius, side, to = scene) {
   gl.uniform1f(u.uPlateMix, sand.mix);
   gl.uniform4f(u.uGroove, groove.kick, motion.jolt, groove.tension, groove.free);
   gl.uniform2f(u.uChord, lean * (SCENES[which].name === 'Prism' ? 0 : SCENES[which].code.includes('HANDS = .3') ? 0.45 : 1), groove.phase);   // a place keeps most of its own light, a prism all of its rainbow
+  if (u.uBurst) gl.uniform4fv(u.uBurst, bursts.flat());
   gl.uniform4f(u.uFeel, mood.energy, mood.light, mood.minor, swell);
   gl.uniform2f(u.uIris, radius, side);
   gl.uniform1f(u.uChange, stage.change);

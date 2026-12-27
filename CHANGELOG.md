@@ -6,6 +6,8 @@
 - Three scenes with real depth: Blocks (a floor of glass columns that carries the sound outward), Avenue (down a wet street at night) and Nave (a walk through a cathedral, its colored light falling through dust onto the stone).
 - Five more lifelike scenes: Ocean, Vinyl, Clouds, Candles and Shallows. They keep their own light and color, as a photo does, instead of being brightened to one level.
 - Nine dissolves beside the five simple edges: Melt, Smoke, Dive, Focus, Split, Shatter, Ring, Fold and Columns. Which one comes depends on what the music just did, and each moves with the beat.
+- Fireworks, Koi and Lava are drawn anew, with depth: shells that open on the beat over a bay and its reflections, fish over sunlit river stones with a drop on every beat, and a lava lake whose crust breaks open with the bass.
+- A scene far too heavy for the computer is drawn smaller within a second or two instead of after twelve. Nebula, Candles and Shallows start out lighter.
 - A new part of a song is a chance to go from a drawn scene to a lifelike one, or back.
 - Two new rounds to cycle through: Spaces and Lifelike.
 - `scripts/follow.sh on`: the TV computer looks at GitHub every ten minutes and shows a new version by itself, once the check has passed there and the screen has proven it.

@@ -45,7 +45,7 @@ A click or a key opens the controls; a click on the picture closes them. They hi
 | Mirrors | Glass, Ink, Lace, Crystal, Rose (the rose window of a cathedral), Peacock (the eyes of a peacock's tail) |
 | Stars | Warp (star flight), Nebula (gas clouds), Galaxy (turning spiral), Sun (every note a flame from the rim) |
 | Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Prism (white light split into the pitches), Strings (bowed threads), Quilt (stitched patches, each one a note) |
-| Places | Hills (the last seconds as a landscape), Aurora (northern lights over a lake), Rain (every note a drop on dark water), Skyline (every note a house with lit windows), Fire, Lava, Smoke (a lamp in a dark room), Neon (gates of light over a wet floor), Jellies (jellyfish rising through dark water), Lanterns (paper lanterns over a lake at dusk), Meadow (wheat in the evening wind), Wires (birds on telegraph wires, like notes on a staff), Fireworks, Koi (a pond seen from above) |
+| Places | Hills (the last seconds as a landscape), Aurora (northern lights over a lake), Rain (every note a drop on dark water), Skyline (every note a house with lit windows), Fire, Lava (a lava lake at night; bass opens the cracks and the vent throws as high as the middle notes), Smoke (a lamp in a dark room), Neon (gates of light over a wet floor), Jellies (jellyfish rising through dark water), Lanterns (paper lanterns over a lake at dusk), Meadow (wheat in the evening wind), Wires (birds on telegraph wires, like notes on a staff), Fireworks (over a bay and its town; each shell opens on a beat), Koi (a clear pond seen from above; every fish a note, every beat a drop) |
 | Spaces | Scenes with real depth: Blocks (a floor of glass columns; the sound starts in the middle and travels outward), Avenue (down a wet street at night, every window a note), Nave (through a cathedral, its colored light falling on the stone) |
 | Lifelike | Scenes meant to look like a photo, set against the drawn ones: Window (rain on a window at night), Ocean (a swell at dusk; the rays of the sun are the pitches), Vinyl (a record turning under lamps), Clouds (a flight over a sea of cloud), Candles (nine flames, each as tall as its note), Shallows (the sandy floor of a clear bay, with shafts of light and a school of fish) |
 
@@ -95,7 +95,7 @@ Tried, on Windows 11 with Chrome 159 and its built-in graphics, on 2026-12-26:
 - The sound analysis (pitches, bass/mids/highs, beats, silence, mood, phrases, parts, drums, tempo, chords and build-ups): 29 tests on made-up sound, the first 20 on Windows; the same tests run on Linux and Mac on every push.
 - The server behind `npm start`, on Windows, without letting it open the browser.
 
-The eight newest scenes (Ocean, Vinyl, Blocks, Clouds, Avenue, Candles, Nave, Shallows) and the dissolves have only been drawn in a headless Chrome on Linux, in software, so their speed on a real graphics chip is not known yet.
+Of the newest scenes, Candles has run on a TV with built-in graphics, at just under 60 pictures a second. Ocean, Vinyl, Blocks, Clouds, Avenue, Nave, Shallows, the redrawn Fireworks, Koi and Lava, and the dissolves have only been drawn in a headless Chrome on Linux, in software, so their speed on a real graphics chip is not known yet.
 
 Not tried:
 
