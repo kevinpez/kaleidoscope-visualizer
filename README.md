@@ -1,6 +1,6 @@
 # Kaleidoscope
 
-A sound visualizer for the browser: mirrored stained glass, and 40 other scenes, that move with music. It is one page with no build step, no libraries and no downloads; it works without a network.
+A sound visualizer for the browser: mirrored stained glass, and 41 other scenes, that move with music. It is one page with no build step, no libraries and no downloads; it works without a network.
 
 ![The Glass scene: mirrored stained glass in red, yellow and blue](docs/screenshot.jpg)
 
@@ -38,7 +38,7 @@ A click or a key opens the controls; a click on the picture closes them. They hi
 
 ## Scenes
 
-![All 41 scenes on one sheet](docs/scenes.jpg)
+![All 42 scenes on one sheet](docs/scenes.jpg)
 
 | Round | Scenes |
 | --- | --- |
@@ -47,7 +47,7 @@ A click or a key opens the controls; a click on the picture closes them. They hi
 | Classics | Tunnel, Waves (the sound wave with a MilkDrop-style echo), Spectrum (ring of lamps), Plate (sand on a vibrating plate), Prism (white light split into the pitches), Strings (bowed threads), Quilt (stitched patches, each one a note) |
 | Places | Hills (the last seconds as a landscape), Aurora (northern lights over a lake), Rain (every note a drop on dark water), Skyline (every note a house with lit windows), Fire, Lava, Smoke (a lamp in a dark room), Neon (gates of light over a wet floor), Jellies (jellyfish rising through dark water), Lanterns (paper lanterns over a lake at dusk), Meadow (wheat in the evening wind), Wires (birds on telegraph wires, like notes on a staff), Fireworks, Koi (a pond seen from above) |
 | Spaces | Scenes with real depth: Blocks (a floor of glass columns; the sound starts in the middle and travels outward), Avenue (down a wet street at night, every window a note), Nave (through a cathedral, its colored light falling on the stone) |
-| Lifelike | Scenes meant to look like a photo, set against the drawn ones: Window (rain on a window at night), Ocean (a swell at dusk; the rays of the sun are the pitches), Vinyl (a record turning under lamps), Clouds (a flight over a sea of cloud), Candles (nine flames, each as tall as its note) |
+| Lifelike | Scenes meant to look like a photo, set against the drawn ones: Window (rain on a window at night), Ocean (a swell at dusk; the rays of the sun are the pitches), Vinyl (a record turning under lamps), Clouds (a flight over a sea of cloud), Candles (nine flames, each as tall as its note), Shallows (the sandy floor of a clear bay, with shafts of light and a school of fish) |
 
 **Cycle** picks from Everything or one round. It changes when a new part of the song starts, and otherwise at the end of a musical phrase after about a minute. **Stay on** keeps one scene. **Like** keeps the scene on the screen longer each time; **Less** leaves it out of the round.
 
@@ -95,7 +95,7 @@ Tried, on Windows 11 with Chrome 159 and its built-in graphics, on 2026-12-26:
 - The sound analysis (pitches, bass/mids/highs, beats, silence, mood, phrases, parts, drums, tempo, chords and build-ups): 29 tests on made-up sound, the first 20 on Windows; the same tests run on Linux and Mac on every push.
 - The server behind `npm start`, on Windows, without letting it open the browser.
 
-The seven newest scenes (Ocean, Vinyl, Blocks, Clouds, Avenue, Candles, Nave) and the dissolves have only been drawn in a headless Chrome on Linux, in software, so their speed on a real graphics chip is not known yet.
+The eight newest scenes (Ocean, Vinyl, Blocks, Clouds, Avenue, Candles, Nave, Shallows) and the dissolves have only been drawn in a headless Chrome on Linux, in software, so their speed on a real graphics chip is not known yet.
 
 Not tried:
 

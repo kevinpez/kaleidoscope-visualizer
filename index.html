@@ -2065,10 +2065,12 @@ vec3 shade(vec3 q, vec3 n, vec2 id, float t, float px) {
   vec2 g = vec2(u, q.y) * many, w = floor(g), f = fract(g), foot = vec2(t * px * .7) * many;
   vec2 h = hash2(w + id * 17.3), pane = kind < .4 ? vec2(.30, .34) : kind < .7 ? vec2(.40, .24) : vec2(.24, .40);
   vec2 e = smoothstep(pane + foot * .6, pane - foot * .6, abs(f - .5)); float glass = e.x * e.y;
-  float level = heard(b.w), on = smoothstep(.02, -.02, h.x - .05 - .42 * level);
+  float level = heard(b.w), floor2 = hash2(vec2(w.y, id.x * 3.1 + id.y * 7.7)).x;
+  // Who is home does not change with the music; how bright it is does. Some floors are lit from end to end.
+  float on = max(step(h.x, .15 + .22 * b.z), step(.90, floor2) * step(h.x, .85));
   vec3 lamp = mix(mix(vec3(1., .66, .34), vec3(.75, .86, 1.), step(.72, h.y)), pal(b.w), .42);
   float inside = .55 + .45 * n2(g * 3. + h * 9.);                                                  // people, curtains
-  vec3 col = wall * (.55 + .5 * n2(vec2(u, q.y) * 6.)) + lamp * on * glass * inside * (.10 + .80 * level * level) * (.35 + .9 * h.y * h.y);
+  vec3 col = wall * (.55 + .5 * n2(vec2(u, q.y) * 6.)) + lamp * on * glass * inside * (.07 + 1.0 * level * level) * (.25 + 1.1 * h.y * h.y * h.y);
   col += vec3(.0012, .0019, .0035) * glass * (1. - on);
   col *= mix(1., .75, step(.5, abs(n.z)));
   // Shop fronts and signs at the street.
@@ -2252,7 +2254,7 @@ vec3 pane(float z, float y, float low, float soft) {
   vec2 g = vec2(z * 5.2, y * 4.2); float mull = min(abs(z), 9.);
   vec2 id = floor(g + vec2(.5 * mod(floor(g.y), 2.), 0.)), f = fract(g + vec2(.5 * mod(floor(g.y), 2.), 0.)) - .5, h = hash2(id + cell * 7. + low * 31.);
   float pitch = clamp(.08 + .80 * (y - base) / (spring - base + .5) + .22 * (h.x - .5), .02, .98), v = heard(pitch);
-  vec3 c = pal(clamp(pitch + .30 * (h.y - .5), 0., 1.)); c = mix(c, c * c * 1.8, .6);
+  vec3 c = pal(clamp(pitch + .30 * (h.y - .5), 0., 1.)); float top = max(c.r, max(c.g, c.b)) + .001; c = pow(c / top, vec3(2.1)) * top;                     // church glass is always deep in color
   float lead = smoothstep(.0, .05 + soft, .5 - max(abs(f.x), abs(f.y))) * smoothstep(.0, .012 + soft * .1, abs(abs(f.x * .8 + f.y * (h.x > .5 ? 1. : -1.) * .7) - .02));
   return c * mix(lead, .8, clamp(soft * 2., 0., 1.)) * smoothstep(.0, .02 + soft * .1, in_) * smoothstep(.012, .03, mull + soft * .1) * (.16 + 1.5 * v * v + .25 * v);
 }
@@ -2313,6 +2315,101 @@ vec3 look(vec2 p, float r, float a, float px) {
   return film(col * 1.7);
 }`;
 
+// Shallows: the floor of a clear bay, a few meters down. The sun writes a net of light on the sand that tightens on the
+// beat; every shaft of light is a pitch, and a school of fish turns with the middle notes.
+const SHALLOWS = SPACE + `
+const float ROOF = 3.1;
+float sand(vec2 x) {
+  float bend = 1.6 * n2(x * .35) + .5 * n2(x * 1.1);
+  float rib = sin(x.y * 5.2 + x.x * 1.1 + bend * 4.6); rib = 1. - sqrt(abs(rib) + .02);                 // sharp crests, round troughs
+  return .42 * n2(x * .23 + 9.) + .050 * rib + .02 * n2(x * 2.7) - .12;
+}
+// The net of light under moving water: thin bright lines where ripples focus the sun.
+float net(vec2 x, float soft) {
+  float go = uTime * .32;
+  x += .35 * vec2(n2(x * .9 + go), n2(x * .9 + 17. - go));
+  float v = 0.;
+  for (float i = 0.; i < 2.; i++) {
+    vec2 k = rot(.6 + i * 1.9) * x * (1.25 + .75 * i) + vec2(go * (1. - 2. * i), go * .6);
+    float n = n2(k + .7 * vec2(n2(k * 1.7 + go), n2(k * 1.7 + 5.)));
+    float line = 1. - abs(2. * n - 1.);
+    v += pow(clamp(line, 0., 1.), mix(9., 3., soft)) * (1. - .35 * i);
+  }
+  return v;
+}
+vec3 water(vec3 d) { return mix(vec3(.020, .150, .205), vec3(.045, .28, .33), smoothstep(-.35, .55, d.y)) * mix(vec3(1.), .5 + pal(.7), .22); }
+vec3 look(vec2 p, float r, float a, float px) {
+  float go = uTime * .16 + uTravel * .9;
+  vec3 eye = vec3(.6 * sin(go * .3), 1.02 + .12 * sin(uTime * .4), go), SUN = normalize(vec3(-.32, 1., .42));
+  vec3 d = normalize(vec3(p.x, p.y - .02 + .015 * sin(uTime * .5), 1.35)); d.xz = rot(.16 * sin(go * .23)) * d.xz;
+  vec3 haze = water(d), col = haze; float t = 1e3;
+  if (d.y < .08) {
+    t = max((eye.y - .55) / max(-d.y, .02), .05); t = d.y < 0. ? t : 1.; float h = 1.;
+    for (int i = 0; i < 26; i++) { vec3 q = eye + d * t; h = q.y - sand(q.xz); if (h < .002 * t || t > 24.) break; t += h * .62; }
+    if (t < 24.) {
+      vec3 q = eye + d * t; float e = .004 + .002 * t, s0 = sand(q.xz);
+      vec3 n = normalize(vec3(s0 - sand(q.xz + vec2(e, 0.)), e, s0 - sand(q.xz + vec2(0., e))));
+      float foot = t * px / max(-d.y + .15, .15), grain = n2(q.xz * 95.) * smoothstep(.02, .004, foot), shell = hash2(floor(q.xz * 9.) + 3.).x;
+      vec3 base = mix(vec3(.62, .52, .37), vec3(.78, .68, .50), n2(q.xz * 1.9)) * (.80 + .30 * (grain - .5) + .18 * (n2(q.xz * 22.) - .5));
+      // A few pebbles and shells.
+      vec2 k = fract(q.xz * 9.) - .5; if (shell > .965) base = mix(base, vec3(.88, .82, .76) * (.7 + .6 * k.y), smoothstep(.24, .18, length(k * vec2(1., 1.5))));
+      float sun = max(dot(n, SUN), 0.);
+      vec4 ring = exp(-pow((length(q.xz - eye.xz - vec2(0., 3.2)) - uRipples * 5.) * 1.5, vec4(2.))) * exp(-uRipples * 1.6);
+      float light = net(q.xz + SUN.xz / SUN.y * (ROOF - q.y), .12 + t * .03) * (1.1 + .8 * uBass + 1.1 * dot(ring, vec4(1.)));
+      vec3 through = exp(-vec3(.34, .070, .058) * (ROOF - q.y + t * .55));                               // water takes the red first
+      col = base * (vec3(.30, .52, .58) * (.45 + .55 * n.y) + vec3(1.25, 1.15, .92) * sun * (.34 + 1.25 * light)) * through * 1.25;
+    }
+  }
+  // The surface from below: beyond a certain slant it is a mirror, and straight up it opens on the sky.
+  if (d.y > .02) {
+    float s = (ROOF - eye.y) / d.y; vec2 q = eye.xz + d.xz * s; vec2 e = vec2(.06, 0.);
+    float go2 = uTime * .7; vec2 k = q * 1.3;
+    #define SWELL(v) (n2((v) + go2) + .55 * n2((v) * 2.1 - go2 * 1.3 + 7.) + .25 * n2((v) * 4.7 + go2 * 1.7))
+    float s0 = SWELL(k); vec2 g = vec2(SWELL(k + e) - s0, SWELL(k + e.yx) - s0) / e.x * .16 * (1. + .8 * uBass) * exp(-s * .05);
+    vec3 n = normalize(vec3(g.x, -1., g.y)); float c = abs(dot(n, d)), open = smoothstep(.60, .76, c);
+    vec3 up = refract(d, n, 1.33); float glint = pow(max(dot(normalize(up + 1e-4), SUN), 0.), 24.);
+    vec3 mirror = water(vec3(d.x, -.1, d.z)) * 1.15 + vec3(.10, .16, .13) * smoothstep(.2, .6, c);
+    vec3 roof = mix(mirror, vec3(.55, .92, 1.) * .95 + vec3(1.7, 1.5, 1.1) * glint, open) + vec3(.7, .95, .9) * pow(clamp(1. - abs(c - .66) * 5., 0., 1.), 3.) * .35;
+    if (s < t) { t = s; col = roof; }
+  }
+  float fog = exp(-min(t, 40.) * .125);
+  col = mix(haze, col, fog);
+  // Shafts of light come down through the ripples. Each one listens to its own pitch.
+  float jit = fract(dot(floor(gl_FragCoord.xy), vec2(.7548777, .5698403)) + floor(uTime * 60.) * .618034), end = min(t, 11.); vec3 rays = vec3(0.);
+  for (float i = 0.; i < 14.; i++) {
+    float s = end * (i + jit) / 14.; vec3 w = eye + d * s; vec2 top = w.xz + SUN.xz / SUN.y * (ROOF - w.y);
+    float beam = n2(top * 1.15 + uTime * .11) * n2(top * 2.3 - uTime * .17 + 9.); beam = smoothstep(.20, .62, beam);
+    float level = heard(n2(top * .35 + 3.) * 1.25 - .12);
+    rays += mix(vec3(.75, 1., .92), pal(n2(top * .35 + 3.)), .28) * beam * (.25 + 1.5 * level * level) * exp(-(ROOF - w.y) * .30 - s * .10);
+  }
+  col += rays * end / 14. * (.072 + .03 * uFeel.w);
+  // The school: small fish at slightly different depths, turning together.
+  for (float i = 0.; i < 26.; i++) {
+    vec2 h = hash2(vec2(i, 77.)), k = hash2(vec2(i, 91.));
+    float turn = uMorph * .16 + h.x * 1.1, far = 3.4 + 2.2 * h.y + 1.3 * sin(turn * 1.3);
+    vec3 at_ = vec3(2.6 * cos(turn) + (k.x - .5) * 1.1, .30 + .55 * sin(turn * .7 + 1.) + (k.y - .5) * .8, far);
+    if (at_.z > t + .4) continue;
+    vec2 v = p - at_.xy / at_.z * 1.35, way = normalize(vec2(-sin(turn) * 2.6, .4 * cos(turn * .7 + 1.)));
+    v = vec2(dot(v, way), dot(v, vec2(-way.y, way.x))) * at_.z / (.13 + .08 * k.x) / 1.35;
+    if (dot(v, v) > 2.) continue;
+    v.y += .045 * sin(v.x * 2.2 - uTime * 6. - i * 2.) * smoothstep(.6, -1., v.x);                                          // the tail beats
+    float u = clamp(v.x * .55 + .5, 0., 1.);                                                               // 0 at the tail, 1 at the nose
+    float body = abs(v.y + .02) - (.62 * pow(u, .85) * pow(1. - u, .55) + .015), tail = max(abs(v.y) - .06 - max(-v.x - .72, 0.) * 1.05, abs(v.x + .92) - .20 + .30 * (.26 - abs(v.y)));
+    float fin = max(abs(v.x + .05 + v.y * .5) - .17, abs(v.y - .30) - .10); body = max(min(body, fin), abs(v.x) - .91);
+    float soft = px * at_.z / .2 * 1.2, on = smoothstep(soft, -soft, min(body, tail));
+    float level = heard(k.y); vec3 skin = mix(vec3(.30, .44, .44), vec3(.025, .085, .11), smoothstep(-.12, .16, v.y)) * (.5 + .4 * level);
+    skin = mix(skin, pal(k.y) * .55, smoothstep(.07, .02, abs(v.y - .02)) * (.15 + .75 * level));                    // a stripe in its note's color
+    skin += vec3(.9, 1., .95) * exp(-pow((v.y - .10) * 14., 2.)) * (.03 + .45 * uHigh);
+    col = mix(col, mix(haze, skin, exp(-at_.z * .125)), on);
+  }
+  // Specks drifting by.
+  for (float i = 0.; i < 3.; i++) {
+    float z = 1. + i * .9; vec2 x = p * z * 3. + vec2(go * .8 + i * 9., -uTime * .05), id = floor(x), h = hash2(id + i * 7.);
+    col += vec3(.7, .95, .9) * smoothstep(.045, .0, length(fract(x) - .25 - .5 * h)) * step(.6, h.x) * (.05 + .5 * uHigh);
+  }
+  return film(col * 1.02);
+}`;
+
 // real: 1 for a lifelike scene, less for one half way. echo: how much of the picture stays behind and is carried outward.
 const SCENES = [
   { name: 'Glass', group: 'Mirrors', code: GLASS + MIRRORS },
@@ -2358,11 +2455,12 @@ const SCENES = [
   { name: 'Avenue', group: 'Spaces', code: AVENUE + PLACE, real: .8, size: .7 },
   { name: 'Candles', group: 'Lifelike', code: CANDLES + PLACE, real: 1, size: .7 },
   { name: 'Nave', group: 'Spaces', code: NAVE + PLACE, real: .9, size: .65 },
+  { name: 'Shallows', group: 'Lifelike', code: SHALLOWS + PLACE, real: 1, size: .7 },
 ];
 const GROUPS = ['Mirrors', 'Stars', 'Classics', 'Places', 'Spaces', 'Lifelike'];
 // The full round never shows two scenes of one group in a row.
 const ROUND = ['Glass', 'Warp', 'Prism', 'Lace', 'Galaxy', 'Tunnel', 'Ink', 'Aurora', 'Waves', 'Crystal', 'Nebula', 'Spectrum',
-  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi', 'Quilt', 'Meadow', 'Crystal', 'Wires', 'Liquid', 'Dunes', 'Quilt', 'Window', 'Ocean', 'Vinyl', 'Blocks', 'Clouds', 'Avenue', 'Candles', 'Nave'];
+  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi', 'Quilt', 'Meadow', 'Crystal', 'Wires', 'Liquid', 'Dunes', 'Quilt', 'Window', 'Ocean', 'Vinyl', 'Blocks', 'Clouds', 'Avenue', 'Candles', 'Nave', 'Shallows'];
 
 // Between scenes: both are drawn whole, and one is turned into the other. Kinds 0 to 4 are the simple edges in START;
 // these start at 5, and each has its moment in the music: see DISSOLVES.
@@ -2963,7 +3061,7 @@ const cycling = () => shown < 0 && (settings.scene === 0 || settings.scene > 100
 const sceneNumber = name => SCENES.findIndex(x => x.name === name);
 let place = 0;                    // where we are in the round
 const firstScene = cycling() ? sceneNumber(pool()[0]) : settings.scene - 1;
-const stage = { now: firstScene, old: firstScene, want: firstScene, iris: 9, change: 0, seed: [0, 0], time: 0, echo: SCENES[firstScene].echo || 0, real: SCENES[firstScene].real || 0 };
+const stage = { now: firstScene, old: firstScene, want: firstScene, iris: 9, change: 0, next: '', seed: [0, 0], time: 0, echo: SCENES[firstScene].echo || 0, real: SCENES[firstScene].real || 0 };
 // How intense each scene feels, 0 to 1; words in a song title that call for it; and for some, how sad (1) or happy (0),
 // and how much it wants a drum beat: 0 for none, 1 for a steady one.
 const CHARACTER = {
@@ -2992,6 +3090,7 @@ const CHARACTER = {
   Avenue: [.7, /city|street|avenue|town|night|drive|car|road|new york|downtown|neon|urban|taxi|tokyo|broadway/, .55, .8],
   Candles: [.12, /candle|light|night|prayer|silent|slow|nocturne|hallelujah|wax|quiet|lullaby|piano|flame|winter/, .7, 0],
   Nave: [.4, /church|cathedral|choir|hymn|organ|bach|gothic|holy|sacred|mass|requiem|stone|glass|ave|gloria/, .6, .15],
+  Shallows: [.45, /sea|water|beach|blue|swim|dive|island|coral|fish|summer|reef|lagoon|caribbean|reggae|marley|calypso|holiday/, .2, .4],
   Lanterns: [.3, /lantern|night|wish|light|sky|hope|float|paper|moon|lake/, .35, .2],
   Strings: [.28, /symphon|concerto|sonata|quartet|orchestra|piano|violin|cello|guitar|acoustic|classical|bach|mozart|beethoven|chopin|vivaldi|nocturne/, .45, 0],
 };
@@ -3012,7 +3111,7 @@ function nextScene(back = '', why = 'phrase') {
     if (score > best) { best = score; stage.want = sceneNumber(n); }
   }
   if (back) stage.want = sceneNumber(back);
-  stage.change = pickDissolve(why);
+  stage.next = why;               // the way there is chosen when it starts, so a dissolve under way is never disturbed
 }
 // Every way from one scene to the next, and its moment: drop (a big new part), part (a gentler one), phrase (time for
 // something else), each in calm or lively music. beats: how long it takes. from START: 0 a star opens, 1 a wave of light,
@@ -3114,6 +3213,7 @@ function direct(dt) {
     else { stage.iris += dt * (0.35 + 0.75 * stage.iris); if (stage.iris > 2.7) stage.iris = 9; }
   } else if (stage.want !== stage.now && ready(stage.want)) {
     noteSpeed();
+    stage.change = pickDissolve(stage.next || 'phrase'); stage.next = '';
     stage.old = stage.now; stage.now = stage.want; stage.iris = 0; stage.time = 0;
     gate.fill(0); stage.seed = [Math.random() * 6, Math.random() * 6];
     song.slow = [...song.fast];

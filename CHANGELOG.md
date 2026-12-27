@@ -4,7 +4,7 @@
 
 - The page hears more: kick, snare and cymbals apart, the tempo and where in the beat it is, which chord is playing, and when the music builds up to something and lets go. The camera, the colors and the corners of the picture follow; see the table in the README.
 - Three scenes with real depth: Blocks (a floor of glass columns that carries the sound outward), Avenue (down a wet street at night) and Nave (a walk through a cathedral, its colored light falling through dust onto the stone).
-- Four more lifelike scenes: Ocean, Vinyl, Clouds and Candles. They keep their own light and color, as a photo does, instead of being brightened to one level.
+- Five more lifelike scenes: Ocean, Vinyl, Clouds, Candles and Shallows. They keep their own light and color, as a photo does, instead of being brightened to one level.
 - Nine dissolves beside the five simple edges: Melt, Smoke, Dive, Focus, Split, Shatter, Ring, Fold and Columns. Which one comes depends on what the music just did, and each moves with the beat.
 - A new part of a song is a chance to go from a drawn scene to a lifelike one, or back.
 - Two new rounds to cycle through: Spaces and Lifelike.
