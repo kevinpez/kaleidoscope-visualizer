@@ -8,6 +8,7 @@
 - Nine dissolves beside the five simple edges: Melt, Smoke, Dive, Focus, Split, Shatter, Ring, Fold and Columns. Which one comes depends on what the music just did, and each moves with the beat.
 - Fireworks, Koi and Lava are drawn anew, with depth: shells that open on the beat over a bay and its reflections, fish over sunlit river stones with a drop on every beat, and a lava lake whose crust breaks open with the bass.
 - Rain, Jellies and Skyline are drawn anew, with depth: drops that ring and splash on a dark lake, jellyfish you can see through, and a city of real towers that pass each other as the camera drifts by.
+- Two more scenes: Marbles (Spaces) and Snow (Lifelike). Dunes and Aurora are drawn anew: real sand hills with moon shadows and wind ripples, and curtains of light that hang over snow mountains and mirror in the lake.
 - A scene far too heavy for the computer is drawn smaller within a second or two instead of after twelve. Nebula, Candles and Shallows start out lighter.
 - A new part of a song is a chance to go from a drawn scene to a lifelike one, or back.
 - Two new rounds to cycle through: Spaces and Lifelike.

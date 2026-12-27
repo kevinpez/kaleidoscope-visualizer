@@ -624,40 +624,6 @@ vec3 look(vec2 p, float r, float a, float px) {
   return col * (1. - .7 * step(glass, 0.)) * (1. - .6 * fan) + light;
 }`;
 
-// Aurora: curtains of northern light over a lake. Each fold stands as high as its pitch is loud.
-const AURORA = STARS + `
-vec3 sky(vec2 p, float px) {
-  vec3 col = mix(pal(.55), pal(.95), smoothstep(-.4, 1., p.y)) * .035;
-  float hill = -.36 + .10 * noise(vec2(p.x * 2.1, 3.)) + .03 * noise(vec2(p.x * 9., 8.));
-  vec3 stars = starSheet(p * 5. + uDrift * .2, vec2(1., 0.), 5., 0., px * 5., .8) + .6 * starSheet(p * 9. + 4. + uDrift * .3, vec2(1., 0.), 6., 0., px * 9., .8);
-  vec3 veil = vec3(0.);
-  for (float i = 0.; i < 4.; i++) {
-    float go = uMorph * (.10 + .03 * i), x = p.x * (1. + .15 * i) + i * 3.7;
-    float bend = noise(vec2(x * 1.3 + go, i * 5.)) - .5;
-    float base = -.30 + .17 * i + .55 * bend + .05 * sin(x * 5. + go * 3.);
-    float h = p.y - base;
-    float at = fract(.13 + .24 * i + .16 * noise(vec2(x * 1.7 - go, i)));
-    float level = texture(uSpec, vec2(at, .5)).r;
-    float fine = noise(vec2(x * 26. + bend * 22., go * 5.)), wide = noise(vec2(x * 6. - go * 2., 4. + i));
-    float tall = .16 + .20 * wide + .55 * level;
-    float glow = smoothstep(-.03, .05, h) * exp(-max(h, 0.) / tall);
-    vec3 tint = mix(pal(.60 + .08 * i), pal(i < 2. ? .98 : .05), smoothstep(.2, 1.5, h / tall * .6));
-    veil += tint * glow * (.12 + 1.05 * fine * fine * (.5 + wide)) * (.10 + .42 * level + .45 * level * level);
-  }
-  col += stars * (1. - min(.8, veil.g + veil.r)) + veil;
-  return mix(pal(.7) * .012, col, smoothstep(hill - px * 2., hill + px * 2., p.y));
-}
-vec3 look(vec2 p, float r, float a, float px) {
-  const float SHORE = -.42;
-  if (p.y > SHORE) return sky(p, px);
-  // The lake: the same sky upside down. Bass makes the water move.
-  float deep = SHORE - p.y;
-  float wave = noise(vec2(p.x * 3., deep * 38. / (1. + 2.5 * deep) + uTime * 1.3)) - .5;
-  vec2 m = vec2(p.x + wave * (.03 + .16 * uBass) * (.3 + deep), SHORE + deep * 1.25 + wave * .10);
-  vec3 col = sky(m, px * 2.) * (.62 - .25 * deep) + pal(.8) * .012;
-  return col + pal(.8) * uHigh * .5 * smoothstep(.36, .5, wave) * (.3 + deep);
-}`;
-
 // Fire: flames as high as their pitch is loud, low notes in the middle. Highs throw sparks.
 const HOT = STARS + `
 // Glowing cracks: distance to the nearest edge between stones, and the stone's own random numbers.
@@ -1003,38 +969,6 @@ vec3 look(vec2 p, float r, float a, float px) {
   }
   // The projector: brightest in the middle, a round edge of light.
   return col * (1.05 - .20 * r * r) * (1. + .25 * uBass);
-}`;
-
-// Dunes, for desert and surf guitar: sand hills under a big moon. Each row of dunes listens to its own pitch,
-// and its crest lights up when that pitch sounds; bass blows sand off the tops.
-const DUNES = STARS + `
-vec3 look(vec2 p, float r, float a, float px) {
-  float t = uTime * .035 + uTravel * .55;
-  vec2 moon = vec2(-.62, .44);
-  float up = clamp((p.y + .2) / 1.2, 0., 1.), md = length(p - moon);
-  vec3 warm = mix(vec3(1., .45, .22), pal(.3), .35), cool = mix(vec3(.10, .08, .30), pal(.9), .35);
-  vec3 haze = mix(warm, vec3(1., .72, .50), .35) * .78;
-  vec3 col = mix(haze, cool * .30, pow(up, .75));
-  col += starSheet(p * 7. + uDrift * .1, vec2(1., 0.), 31., 0., px * 7., .6) * smoothstep(.05, .6, p.y) * (.6 + 3.5 * uHigh);
-  col += warm * .22 * exp(-abs(p.y - .04) * 12.);                              // dust in the air at the horizon
-  col = mix(col, vec3(1., .93, .80) * (1.12 - .35 * fbm((p - moon) * 8.)), smoothstep(.215, .207, md));
-  col += warm * .32 * exp(-md * 2.2) * (1. + .6 * uBass);
-  for (float i = 0.; i < 6.; i++) {
-    float k = i / 5., x = p.x * mix(2.2, .75, k) + t * mix(.4, 1.6, k) + i * 7.3;
-    float n = noise(vec2(x, i * 3.)), slope = 2. * (noise(vec2(x + .06, i * 3.)) - n);
-    float level = texture(uSpec, vec2(.04 + .13 * (5. - i) + .05 * n, .5)).r;
-    float crest = mix(.02, -.72, k) + mix(.07, .20, k) * (n - .5 + .35 * (1. - abs(2. * noise(vec2(x * 2.3, i + 20.)) - 1.))) + .06 * level * (.5 + k);
-    float deep = crest - p.y;
-    if (deep < -.08) continue;
-    float lit = smoothstep(-.012, .012, -slope + .1 * sin(deep * 14.));
-    vec3 sand = mix(mix(cool * .34, vec3(.20, .07, .16), k), mix(warm, vec3(1., .74, .46), .4) * (.42 + .40 * k), lit);
-    sand *= (1. - .62 * smoothstep(0., .40, deep)) * (.92 + .08 * sin(deep * mix(260., 110., k) + x * 9.));   // ripples the wind left
-    sand = mix(sand, haze, .62 * (1. - k) * (1. - k));                                                          // far dunes fade into the dusty air
-    sand += mix(warm, vec3(1., .9, .7), .5) * exp(-deep * 38.) * (.14 + 1.7 * level);                              // the crest catches the note
-    col = mix(col, sand, smoothstep(-px, px, deep));
-    if (deep < 0.) col += warm * exp(-abs(deep + .015) * 60.) * fbm(vec2(x * 5. - uTime * .8, p.y * 30.)) * uBass * .5;   // blown sand
-  }
-  return col * (1.08 - .20 * r * r);
 }`;
 
 // Meadow, for folk and country: wheat in the evening wind. Bass is the wind, and every ear of wheat is a note.
@@ -2657,6 +2591,216 @@ vec3 look(vec2 p, float r, float a, float px) {
   return film(col * 1.55);
 }`;
 
+// Marbles: glass marbles on a dark table, close up. Each has a twist of color inside that glows with its own note, throws
+// its colored light through the glass onto the wood, and a beat makes one of them hop.
+const MARBLES = SPACE + `
+uniform vec4 uBurst[7];           // for each beat: seconds since it, its pitch, a random number, how strong it was
+const float MANY = 15.;
+vec4 marble(float i) {
+  // Rings of them around the middle, none touching.
+  float ring = i < 1. ? 0. : i < 6. ? 1. : 2., n = i < 1. ? 0. : i < 6. ? i - 1. : i - 6.; vec2 h = hash2(vec2(i, 7.));
+  float an = ring < 1.5 ? n / 5. * TAU + .3 : n / 9. * TAU, far = ring * 1.08 + (h.x - .5) * .22 * step(.5, ring), rad = .30 + .14 * h.y, hop = 0.;
+  for (int k = 0; k < 7; k++) if (floor(uBurst[k].z * MANY) == i) { float g = uBurst[k].x, up = 1.5 + 1.1 * uBurst[k].w; float air = up / 4.6; hop = max(hop, g < air ? up * g - 4.6 * g * g : g < air * 1.5 ? (up * .5 * (g - air) - 4.6 * (g - air) * (g - air)) : 0.); }
+  return vec4(cos(an) * far * 1.12, rad + hop, sin(an) * far, rad);
+}
+vec3 inside(float i) { vec2 h = hash2(vec2(i, 3.)); return mix(pal(fract(i / MANY * 1.0 + .04)), vec3(1.), .06 * h.x); }
+float note(float i) { return heard(fract(i * .4) * .9 + .05); }
+// The room: a tall window, a lamp, and darkness.
+vec3 room(vec3 d) {
+  vec2 w = vec2(atan(d.x, -d.z), d.y); vec3 col = mix(vec3(.010, .009, .012), vec3(.028, .026, .034), smoothstep(-.2, 1., d.y));
+  vec2 p = (w - vec2(-.75, .56)) / vec2(.44, .30), g = abs(fract(p * vec2(1., 1.5) + .5) - .5); float pane = smoothstep(1., .94, max(abs(p.x), abs(p.y))) * smoothstep(.03, .06, min(g.x, g.y) + .02);
+  col += vec3(.62, .78, 1.) * pane * 1.7; vec2 l = (w - vec2(1.25, .52)) / vec2(.26, .16); col += vec3(1., .66, .34) * (smoothstep(1., .75, length(l)) * 2.3 + .10 * exp(-dot(l, l) * .35));
+  vec2 b = (w - vec2(2.75, .30)) / vec2(.5, .10); return col + mix(pal(.6), vec3(.6, .8, 1.), .4) * smoothstep(1., .5, length(b)) * .8;
+}
+vec3 wood(vec2 x) {
+  vec2 q = x * vec2(1., 5.5); float board = floor(x.y * .62 + 40.), g = n2(q * 2.1 + board * 7.) * .6 + n2(q * vec2(3., 11.) + board * 3.) * .4, ring = .5 + .5 * sin((g * 3. + x.x * .35) * 9.);
+  vec3 c = mix(vec3(.050, .021, .010), vec3(.150, .070, .032), g * .75 + ring * .25); float gap = abs(fract(x.y * .62) - .5); return c * (.72 + .5 * hash2(vec2(board, 4.)).x) * smoothstep(.500, .488, gap);
+}
+float ball(vec3 o, vec3 d, vec4 s) { vec3 q = o - s.xyz; float b = dot(q, d), c = dot(q, q) - s.w * s.w, h = b * b - c; return h < 0. ? -1. : -b - sqrt(h); }
+const vec3 SUN = vec3(-.52, .72, -.46);
+vec3 table(vec3 q, vec3 d, float t) {
+  vec3 light = vec3(.13, .12, .13), own = vec3(0.); float sun = 1.;
+  for (float i = 0.; i < MANY; i++) {
+    vec4 s = marble(i); vec2 v = q.xz - s.xz; float near = dot(v, v); if (near > 5.) continue; float level = note(i);
+    // Shade under it, and behind it the light that came through, drawn together and colored.
+    float hop = s.y - s.w; sun *= 1.; light *= 1. - .85 * exp(-near / (s.w * s.w) * 1.9 / (1. + hop * 4.)) / (1. + hop * 5.);
+    vec2 along = -normalize(SUN.xz), c = v - along * (s.y * length(SUN.xz) / SUN.y); vec2 e = vec2(dot(c, along), dot(c, vec2(-along.y, along.x))) / s.w; e.x *= .74;
+    float r2 = length(e), shade = smoothstep(1.06, .90, r2); vec2 f = e - vec2(.26, 0.); float focus = exp(-dot(f * vec2(1.4, 2.8), f * vec2(1.4, 2.8)) * 2.4), rim = exp(-pow((r2 - .80) * 9., 2.)) * smoothstep(-.2, .9, e.x);
+    sun *= 1. - .92 * shade; vec3 c3 = inside(i); own += (mix(c3, vec3(1., .95, .85), .25) * focus * 1.7 + c3 * rim * .55 + c3 * shade * .16) * shade * .85;
+    own += c3 * (.006 + .34 * level * level) * exp(-near / (s.w * s.w) * .55) * (1. - .5 * min(hop, 1.));
+  }
+  return wood(q.xz) * (light * vec3(.75, .85, 1.1) + vec3(1.15, 1.02, .82) * sun * .62 + own * 1.35);
+}
+// Looking into the glass: bend, walk through the twist of color, bend again on the way out.
+vec3 glass(vec3 q, vec3 d, vec4 s, float i, bool quick) {
+  vec3 n = (q - s.xyz) / s.w, R = reflect(d, n), T = refract(d, n, 1. / 1.5); float c = max(dot(n, -d), 0.), F = .04 + .96 * pow(1. - c, 5.), level = note(i); vec3 tint = inside(i);
+  float len = -2. * dot(n, T); vec2 h = hash2(vec2(i, 29.)); float roll = uTime * (.10 + .12 * h.x) + uTravel * (h.y > .5 ? 1.6 : -1.6) + i * 2.; mat2 ra = rot(roll), rb = rot(h.x * 3. + .4);
+  vec3 col = vec3(0.); float left = 1.; int steps = quick ? 6 : 14;
+  for (int k = 0; k < steps; k++) {
+    vec3 x = n + T * len * (float(k) + .5) / float(steps); x.xy = rb * x.xy; x.yz = ra * x.yz; float an = atan(x.z, x.x) + x.y * 3.1, rr = length(x.xz), end = smoothstep(.92, .55, abs(x.y));
+    float vane = h.y < .62 ? pow(.5 + .5 * cos(an * 3.), 16.) * smoothstep(.72, .50, rr) : smoothstep(.07, .02, abs(rr - .46 - .10 * sin(an * 2.))) * (.35 + .65 * pow(.5 + .5 * cos(an * 5.), 5.));
+    float dens = vane * end * (quick ? 2.0 : .95), sparkle = .55 + .9 * n3(x * 7. + i * 5.); vec3 c1 = mix(tint, inside(mod(i + 4., MANY)), step(.5, fract(an / TAU * 1.5)) * .75);
+    col += left * dens * c1 * sparkle * (.13 + .50 * max(x.y * .3 + .6, 0.) * .5 + .46 * level * level + .16 * level); left *= exp(-dens * .75);
+  }
+  vec3 out_ = q + T * len * s.w, m = -normalize(out_ - s.xyz); vec3 D = refract(T, m, 1.5); if (dot(D, D) < .5) D = reflect(T, m);
+  vec3 back = D.y < -.02 ? (quick ? wood(out_.xz + D.xz * out_.y / -D.y) * .35 : table(out_ + D * out_.y / -D.y, D, 1.)) : room(D);
+  col += left * back * mix(vec3(.90, .97, .95), tint, .12); col = mix(col, (R.y < 0. ? wood(q.xz + R.xz * q.y / max(-R.y, .05)) * .4 : room(R)), F);
+  col += vec3(1., .96, .88) * pow(max(dot(R, normalize(SUN)), 0.), 900.) * 9. * (.7 + .6 * uHigh); return col;
+}
+vec3 look(vec2 p, float r, float a, float px) {
+  float turn = uTime * .030 + .5 * uTravel, tilt = .50 + .05 * sin(uTime * .07); vec3 eye = vec3(sin(turn) * 4.3, 4.3 * tilt, -cos(turn) * 4.3), to = vec3(0., .22, 0.), w = normalize(to - eye), u = normalize(cross(vec3(0., 1., 0.), w)), v = cross(w, u);
+  vec3 d = normalize(u * p.x + v * (p.y + .02) + w * 2.75), col; float t = 1e3, who = -1.;
+  for (float i = 0.; i < MANY; i++) { float k = ball(eye, d, marble(i)); if (k > 0. && k < t) { t = k; who = i; } }
+  float floor_ = d.y < 0. ? eye.y / -d.y : 1e3;
+  if (who >= 0. && t < floor_) { vec4 s = marble(who); col = glass(eye + d * t, d, s, who, false); }
+  else if (floor_ < 40.) {
+    vec3 q = eye + d * floor_; col = table(q, d, floor_); vec3 n = normalize(vec3((n2(q.xz * vec2(6., 40.)) - .5) * .02, 1., (n2(q.xz * vec2(6., 40.) + 9.) - .5) * .02)), R = reflect(d, n); float F = .035 + .60 * pow(1. - max(-d.y, 0.), 5.);
+    float m = 1e3, me = -1.; for (float i = 0.; i < MANY; i++) { float k = ball(q, R, marble(i)); if (k > 0. && k < m) { m = k; me = i; } }
+    vec3 mir = me >= 0. ? glass(q + R * m, R, marble(me), me, true) : room(R) * vec3(.22, .20, .18); col = mix(col, min(mir, vec3(1.1)), F * .95); col = mix(col, room(vec3(d.x, .05, d.z)) * .4, 1. - exp(-pow(floor_ / 13., 3.)));
+    col *= exp(-pow(length(q.xz) / 4.4, 2.)) * .85 + .15;
+  } else col = room(d) * .5;
+  return film(col * 1.45);
+}`;
+
+// Snow: a walk through a park on a winter night. Every street lamp burns with its own note, the flakes light up as they
+// fall past it, and the bass thickens the glow in the air.
+const SNOW = SPACE + `
+const float GAP = 3.4;             // from one pair of lamps to the next
+float walk() { return uTime * .16 + uTravel * 1.5; }
+// The lamp number i ahead of us, side s: where it stands, and its light.
+vec3 post(float i, float s) { float go = walk() / GAP, z = (i + 1. - fract(go)) * GAP; return vec3(s * 1.95 + .25 * sin((i + floor(go)) * 1.3), 2.35, z); }
+vec3 shine(float i, float s) { float me = i + floor(walk() / GAP); vec2 h = hash2(vec2(me, s * 3. + 8.)); float level = heard(h.x); return mix(vec3(1., .56, .22), pal(h.x), .38) * (.24 + .34 * level + .72 * level * level); }
+vec3 lit(vec3 q, float reach) {   // the light of the lamps near a point
+  vec3 sum = vec3(0.); float k = q.z / GAP + fract(walk() / GAP) - 1.;
+  for (float j = -1.; j < 3.; j++) for (float s = -1.; s < 2.; s += 2.) { float i = floor(k) + j; vec3 v = post(i, s) - q; float far = dot(v, v); sum += shine(i, s) * smoothstep(2., .8, abs(i - k)) * exp(-far * reach) / (.18 + far); }
+  return sum;
+}
+float relief(vec2 x) { float side = smoothstep(.75, 1.35, abs(x.x - .25 * sin(x.y / GAP * 1.3 + 1.))); return side * (.13 + .16 * n2(x * .9) + .05 * n2(x * 2.9)) + .028 * n2(x * vec2(5., 4.)) * (1.4 - side) + .010 * n2(x * 17.); }
+vec3 look(vec2 p, float r, float a, float px) {
+  float go = walk(); vec3 eye = vec3(.12 * sin(uTime * .21), 1.28 + .018 * sin(go * 4.2), 0.), d = normalize(vec3(p.x + .05 * sin(uTime * .05), p.y + .07, 1.45)); float t = 60.; vec3 col;
+  // The night above a town: low cloud, a little lit.
+  vec3 sky = mix(vec3(.022, .022, .036), vec3(.0050, .0070, .0165), smoothstep(0., .6, d.y)) * (.7 + .6 * cloud2(d.xy * 3. + uTime * .01)) + pal(.7) * .003; col = sky;
+  if (d.y < -.01) {
+    t = (eye.y - .12) / -d.y; vec3 q; for (int k = 0; k < 5; k++) { q = eye + d * t; float h = relief(q.xz + vec2(0., go)); t += (q.y - h) / max(-d.y, .12) * .75; } t = clamp(t, .2, 60.); q = eye + d * t;
+    vec2 g = q.xz + vec2(0., go); float e = .02 + .004 * t, h0 = relief(g); vec3 n = normalize(vec3(h0 - relief(g + vec2(e, 0.)), e, h0 - relief(g + vec2(0., e)))); vec3 sum = vec3(0.); float k = q.z / GAP + fract(go / GAP) - 1.;
+    for (float j = -1.; j < 3.; j++) for (float s = -1.; s < 2.; s += 2.) { float i = floor(k) + j; vec3 v = post(i, s) - q; float far = dot(v, v); sum += shine(i, s) * smoothstep(2., .8, abs(i - k)) * max(dot(n, v / sqrt(far)), 0.) / (.5 + far) * 1.35; }
+    float path = 1. - smoothstep(.65, 1.2, abs(g.x - .25 * sin(g.y / GAP * 1.3 + 1.))); vec3 snow = mix(vec3(.80, .84, .92), vec3(.27, .29, .35), path * (.55 + .45 * cloud2(g * vec2(3.5, 1.6))));
+    vec2 c = g * 70., id = floor(c); float glint = step(.985, hash2(id).x) * smoothstep(5., 1., t) * pow(hash2(id + floor(uTime * 3. + hash2(id + 3.).x * 9.)).y, 6.);
+    col = snow * (sum * 1.05 + vec3(.012, .014, .022)) + sum * glint * 5.;
+  }
+  // Firs on both sides, snow on their branches; near ones hide the far ones.
+  for (float i = 8.; i >= 0.; i--) for (float s = -1.; s < 2.; s += 2.) {
+    float me = i + floor(go / GAP); vec2 h = hash2(vec2(me, s * 7. + 21.)), h2 = hash2(vec2(me, s * 5. + 2.)); float z = (i + .55 + .5 * h.x - fract(go / GAP)) * GAP; if (z < .9 || z > t + 2.) continue;
+    vec2 q = eye.xy + d.xy / d.z * z - vec2(s * (3.35 + 2.1 * h.y), 0.); float tall = 3.6 + 2.6 * h2.x, y = q.y / tall; if (y < -.02 || y > 1.02 || abs(q.x) > 1.6) continue;
+    float tier = y * 11. + .7 * n2(vec2(q.x * 2.2 + me, me)), f = fract(tier), wide = (1. - y) * (.95 + .25 * h2.y) * mix(1.05, .62, f) + .02, rough = (n2(q * vec2(11., 8.) + me * 7.) - .5) * .28 + (n2(q * 27. + me) - .5) * .13; float soft = px * z * .9 + .012;
+    float on = smoothstep(soft, -soft, abs(q.x) - wide + rough * (.4 + wide * .6)) * smoothstep(.02, .05, y + .02 * abs(q.x)); vec3 at_ = vec3(q.x + s * (3.35 + 2.1 * h.y), q.y, z); vec3 L = lit(at_ - vec3(0., 0., .5), .05);
+    float cap = smoothstep(.50, .05, f + rough * 1.8) * (.55 + .7 * n2(q * vec2(9., 14.) + 3.)), inward = .35 + .65 * smoothstep(-1., 1., -s * q.x / max(wide, .1)); vec3 tree = mix(vec3(.012, .020, .017), vec3(.62, .68, .78), cap * .95) * (L * inward * 1.5 + vec3(.010, .012, .019));
+    col = mix(col, tree, on); if (on > .6) t = min(t, z);
+  }
+  // Posts and lanterns.
+  for (float i = 8.; i >= 0.; i--) for (float s = -1.; s < 2.; s += 2.) {
+    vec3 P = post(i, s); if (P.z < .5 || P.z > t + .8) continue; vec2 q = eye.xy + d.xy / d.z * P.z - P.xy; float soft = px * P.z * .8 + .002; vec3 c = shine(i, s);
+    float pole = smoothstep(soft, -soft, abs(q.x) - .026 - .03 * smoothstep(-2.0, -2.3, q.y)) * step(q.y, -.12) * step(-2.32, q.y), arm = smoothstep(soft, -soft, abs(q.y + .13) - .014) * step(abs(q.x), .10);
+    float edge = clamp(.5 + q.x * 14., 0., 1.); col = mix(col, vec3(.012, .012, .014) + c * .10 * exp(-(q.y + 2.4) * (q.y + 2.4) * .0) * edge * exp(q.y * 1.1), max(pole, arm));
+    float w = mix(.075, .115, smoothstep(-.12, .12, q.y)), body = smoothstep(soft, -soft, max(abs(q.x) - w, abs(q.y) - .13)), roof = smoothstep(soft, -soft, max(abs(q.y - .165) - .035, abs(q.x) - .15 + (q.y - .13) * 1.3)), snowy = smoothstep(soft, -soft, length((q - vec2(0., .20)) * vec2(1., 2.6)) - .11);
+    float bars = smoothstep(.010, .004, abs(abs(q.x) - w * .5)) * .5; col = mix(col, c * (1.0 + 2.6 * exp(-dot(q, q) * 160.)) * (1. - bars), body); col = mix(col, vec3(.015), roof); col = mix(col, vec3(.34, .37, .44) * (.12 + .5 * dot(c, vec3(.3))), snowy * step(.12, q.y));
+  }
+  // Light in the air: worked out exactly along the line of sight for every lamp.
+  float thick = .0110 + .0032 * uBass + .003 * uFeel.w; vec3 air = vec3(0.); for (float i = -1.; i < 9.; i++) for (float s = -1.; s < 2.; s += 2.) { vec3 v = post(i, s) - eye; float b = dot(v, d), h = sqrt(max(dot(v, v) - b * b, .0009)); air += shine(i, s) * (atan((min(t, 40.) - b) / h) + atan(b / h)) / h * exp(-max(b, 0.) * .055); }
+  float haze = 1. - exp(-t * .050); col = mix(col, sky * 1.15 + vec3(.004), haze * .8) + air * thick;
+  // The flakes: many sheets of them, the near ones large and soft.
+  for (float i = 0.; i < 8.; i++) {
+    float z = .55 + .62 * i + .10 * i * i, size = 2.7 + .25 * i; if (z > t + .5) break; vec2 w = eye.xy + d.xy / d.z * z, x = w * size + vec2(.35 * sin(uTime * .5 + i * 2. + w.y * 1.4) + uTime * .16 + .15 * sin(uTime * .23), uTime * (.95 + .1 * i) * .72) + i * 13.7, id = floor(x), h = hash2(id + i * 31.), k = hash2(id + i * 7. + 90.);
+    float rad = (.016 + .020 * k.x) * size * .62, blur = px * z * size * .8 + .055 * max(0., 1.4 - z) * size, far = length(fract(x) - .5 - (h - .5) * .62 - .09 * vec2(sin(uTime * 1.3 + k.x * 40.), 0.)); if (far > rad + blur) continue;
+    vec3 L = lit(vec3(w, z), .10); col += (L * .62 + vec3(.022, .026, .036)) * smoothstep(rad + blur, rad - blur, far) * (rad * rad / (rad * rad + blur * blur)) * .95 * step(k.y, .82) * (.75 + .6 * uHigh);
+  }
+  return film(max(col - .002, 0.) * 1.45);
+}`;
+
+// Dunes: sand hills under a low moon. Light runs over the crests as the notes sound, the wind carries sand off them with
+// the high notes, and the bass moves the long shadows.
+const DUNES = SPACE + `
+vec3 MOON() { return normalize(vec3(-.62 + .05 * sin(uTime * .05), .185 + .03 * uBass, .74)); }
+// Long hills with a soft side to the wind and a steep one away from it, meeting in a sharp edge.
+float hills(vec2 x) {
+  float a = dot(x, vec2(.205, .128)) + 1.75 * n2(x * .105) + .34 * n2(x * .31 + 9.), f = fract(a), k = f < .70 ? f / .70 : (1. - f) / .30;
+  k = k * k * (2. - k); return k * (.42 + 1.05 * n2(x * .085 + 11.)) + .30 * n2(x * .23 + 40.) + .05 * n2(x * .9);
+}
+vec3 night(vec3 d) {
+  vec3 M = MOON(); float up = max(d.y, 0.), c = max(dot(d, M), 0.); vec3 warm = mix(vec3(.21, .085, .060), pal(.3) * .22, .30);
+  vec3 col = mix(mix(warm, vec3(.050, .048, .092), smoothstep(0., .22, up)), vec3(.0060, .0095, .0260), smoothstep(.10, .70, up)); float m = length(d / max(d.z, .1) - M / M.z);
+  float haze = smoothstep(.45, .8, cloud2(vec2(atan(d.x, d.z) * 1.6 + uTime * .006, d.y * 9.))); col += warm * haze * .22 * exp(-up * 7.);
+  col += vec3(1., .90, .72) * (smoothstep(.098, .094, m) * (.28 + .40 * smoothstep(.2, .75, cloud2((d.xy / d.z) * 17. + 4.))) + .10 * pow(c, 160.) + .022 * pow(c, 14.) * (1. + uBass));
+  vec2 s = rot(.5) * (d.xy / d.z) * 24., id = floor(s), h = hash2(id); vec2 v = fract(s) - .2 - .6 * h; return col + vec3(.8, .88, 1.) * exp(-dot(v, v) * 500.) * step(h.x, .16) * (.2 + h.y * h.y) * smoothstep(.12, .5, up) * (.25 + .8 * uHigh) * smoothstep(.12, .22, m);
+}
+vec3 look(vec2 p, float r, float a, float px) {
+  float go = uTime * .055 + uTravel * .75; vec3 eye = vec3(.5 * sin(go * .21), 0., go); eye.y = 2.10 + .06 * sin(uTime * .07); vec3 d = normalize(vec3(p.x, p.y - .13, 1.25)), M = MOON(), sky = night(d), col = sky; float t = d.y > .06 ? 60. : max((eye.y - 1.77) / max(-d.y, .02), .30), h = 1., was = t;
+  if (d.y < .10) for (int i = 0; i < 54; i++) { vec3 q = eye + d * t; h = q.y - hills(q.xz); if (h < .0016 * t || t > 34.) break; was = t; t += max(h * .60, .008 * t); }
+  if (d.y < .10 && t < 34. && (h < .0016 * t + .001 || d.y < -.02)) {
+    if (h < 0.) for (int i = 0; i < 4; i++) { float m = .5 * (was + t); vec3 q = eye + d * m; if (q.y < hills(q.xz)) t = m; else was = m; }
+    vec3 q = eye + d * t; float e = .012 + .004 * t, h0 = hills(q.xz), hx = hills(q.xz + vec2(e, 0.)), hz = hills(q.xz + vec2(0., e)); vec3 n = normalize(vec3(h0 - hx, e, h0 - hz)); float near = exp(-t * .16);
+    // Ripples across the wind, bent over the shape of the hill.
+    float line = q.x * 15. + q.z * 6. + 5. * n2(q.xz * 1.1) + 2.2 * n2(q.xz * 3.4), rip = sin(line * 2.2) ; n = normalize(n + vec3(cos(line * 2.2) * .20, 0., cos(line * 2.2) * .08) * near * smoothstep(.55, .95, n.y));
+    // How much of the moon a hill in between hides.
+    float open = 1., s = .10; for (int i = 0; i < 12; i++) { vec3 x = q + vec3(0., .012, 0.) + M * s; float clear = x.y - hills(x.xz); open = min(open, 7. * clear / s); s += max(clear * .8, .12 + .05 * s); if (open < .01 || x.y > 1.9) break; } open = smoothstep(0., 1., open);
+    float grain = hash2(floor(q.xz * 260.)).x, sun = max(dot(n, M), 0.); vec3 sand = mix(vec3(.40, .235, .135), vec3(.56, .36, .225), n2(q.xz * .8)) * (.90 + .20 * grain * near);
+    col = sand * (vec3(1.25, .98, .74) * sun * open * 1.05 + vec3(.022, .026, .052) * (.35 + .65 * n.y) + night(vec3(0., .04, 1.)) * .055 * max(-n.z * .5 + .5, 0.));
+    col += vec3(1., .85, .62) * open * pow(max(dot(n, normalize(M - d)), 0.), 40.) * .16 + vec3(1., .92, .8) * step(.994, grain) * open * near * near * .22 * (.3 + uHigh);
+    // Notes: each stretch of crest has its pitch and lights along its edge.
+    float off = .018 + .014 * t, bend = smoothstep(.6, 3., t) * smoothstep(.10, 1.25, (2. * h0 - hills(q.xz + vec2(.8, .6) * off) - hills(q.xz - vec2(.8, .6) * off)) / off * 1.1), who = n2(q.xz * .42 + 50.), level = heard(clamp((who - .2) * 1.6, 0., 1.)); vec3 tint = mix(pal(clamp((who - .2) * 1.6, 0., 1.)), vec3(1., .75, .45), .22);
+    col += tint * bend * (.012 + 1.5 * level * level) + tint * level * level * .030 * smoothstep(.0, .8, bend + .4 * rip * near);
+    // Sand carried off the edge.
+    float blow = n2(vec2(q.x * 1.7 - uTime * 1.9, q.z * 1.1 + q.y * 7.)) * n2(vec2(q.x * 4.6 - uTime * 3.7, q.z * 3.)); col += vec3(.95, .74, .50) * blow * blow * bend * bend * (.10 + 1.2 * uHigh) * .6;
+    vec3 far = night(normalize(vec3(d.x, .012, d.z))); col = mix(far * .85, col, exp(-pow(t / 21., 1.6)));
+  }
+  // Low wind: thin sheets of sand on the move.
+  float sheet = smoothstep(.10, -.25, p.y) * n2(vec2(p.x * 1.7 - uTime * .55, p.y * 13. + 2. * n2(vec2(p.x * 2. - uTime * .4, 4.)))) * n2(vec2(p.x * 5. - uTime * 1.3, p.y * 31.)); col += vec3(.80, .58, .38) * sheet * sheet * (.012 + .16 * uHigh) * .8;
+  return film(max(col - .004, 0.) * 1.38);
+}`;
+
+// Aurora: curtains of northern light over snow mountains and a still lake. Every fold of the curtain listens to a pitch
+// and reaches higher as it sounds; the bass sends a slow wave through all of them.
+const AURORA = SPACE + `
+float peak(float x, float i) { float f = fract(x), n = floor(x); vec2 a = hash2(vec2(n, i)), b = hash2(vec2(n + 1., i)), z = hash2(vec2(n - 1., i)); f -= .5; return max(max(a.x - abs(f - (a.y - .5) * .5) * 1.1, z.x - abs(f + 1. - (z.y - .5) * .5) * 1.1), max(b.x - abs(f - 1. - (b.y - .5) * .5) * 1.1, 0.)); }
+float ridge(float x, float i) { x += .05 * n2(vec2(x * 9., i)); return .70 * peak(x * (1.5 + .5 * i), 3. + i) + .20 * peak(x * (4.1 + i), 9. + i) + .10 * peak(x * 11., 17. + i) + .035 * n2(vec2(x * 60., i)) + .06; }
+// Light added up along the line of sight through thin curtains that stand on one height.
+vec3 curtains(vec3 d) {
+  vec3 sum = vec3(0.); if (d.y < .015) return sum; float jit = fract(dot(floor(gl_FragCoord.xy), vec2(.7548777, .5698403)) + floor(uTime * 60.) * .618034 + hash2(gl_FragCoord.xy).x * .35);
+  for (float i = 0.; i < 40.; i++) {
+    float u = (i + jit) / 40., high = 1. + 1.9 * u * u + .45 * u; vec2 x = d.xz / (d.y + .10) * high; if (dot(x, x) > 190.) continue;
+    // Three sheets, each a line that wanders over the ground.
+    float slow = uTime * .035 + uMorph * .02; vec2 w = x * .30 + vec2(slow, -slow * .4); float fold = (n2(w * 1.1) - .5) * 3.6 + (n2(w * 2.9 + 5.) - .5) * 1.15 + .22 * sin(x.x * .9 + uTime * .35 + uTravel * 5.) * (.4 + 1.4 * uBass);
+    float line = x.y * .42 - 1.45 + fold, near = abs(fract(line) - .5) * 2.; float which = floor(line); float at = n2(vec2(x.x * .30 + which * 7.3, which * 3. + 9.)), pitch = clamp((at - .18) * 1.55, 0., 1.), level = heard(pitch);
+    float fine = .35 + .65 * n2(vec2(x.x * 5.5 + fold * 6. + which * 9. + uTime * .30, which)) * (.78 + .44 * n2(vec2(x.x * 12. + fold * 9. - uTime * .5, which + 4.)));
+    float tall = .22 + .30 * n2(vec2(x.x * .5 + 3., which)) + .85 * level, foot = smoothstep(.0, .045, u), body = foot * exp(-u / tall * 1.9), thin = exp(-pow((1. - near) * 5.2, 2.) ) ;
+    vec3 low = mix(vec3(.10, 1., .42), pal(pitch), .34), top = mix(vec3(.62, .16, .95), pal(fract(pitch + .3)), .40); vec3 c = mix(low, top, smoothstep(.10, .75, u)) + vec3(.95, .25, .45) * exp(-u * 26.) * .5 * level;
+    sum += c * thin * body * fine * (.16 + 1.25 * level) * exp(-dot(x, x) * .012);
+  }
+  return sum / 40. * 5.2 * smoothstep(.015, .13, d.y);
+}
+vec3 heaven(vec3 d) {
+  vec3 col = mix(vec3(.010, .026, .040), vec3(.0022, .0042, .0125), smoothstep(0., .6, d.y)); vec2 s = rot(.4) * (d.xy / max(d.z, .1)) * 27.;
+  for (float i = 0.; i < 2.; i++) { vec2 x = s * (1. + .9 * i) + i * 9., id = floor(x), h = hash2(id), v = fract(x) - .2 - .6 * h; col += mix(vec3(.75, .85, 1.), vec3(1., .9, .75), h.y) * exp(-dot(v, v) * (520. - 160. * i)) * step(h.x, .20) * (.10 + h.y * h.y * h.y) * smoothstep(.02, .3, d.y) * (.5 + .5 * sin(uTime * (1. + 2. * h.x) + h.y * 60.) * uHigh + .5 * uHigh); }
+  return col + curtains(d);
+}
+vec3 look(vec2 p, float r, float a, float px) {
+  const float RIM = -.40; float pan = .10 * sin(uTime * .017) + .02 * uTravel, wet = step(p.y, RIM), y = p.y, x = p.x; float deep = max(RIM - p.y, 0.);
+  if (wet > .5) { float z = 1. / (deep + .03); vec2 w = vec2(x * z * 1.1, z * 2.6 + uTime * .22); float s1 = n2(w * vec2(.8, 1.)) - .5, s2 = n2(w * vec2(2.4, 2.9) + 9.) - .5; x += (s1 * .022 + s2 * .013) * (.25 + 1.6 * deep) * (1. + 1.4 * uBass); y = RIM + deep * 1.03 + (s1 * .055 + s2 * .045) * (.16 + 1.2 * deep) * (1. + 1.2 * uBass); }
+  vec3 d = normalize(vec3(x + pan, y - RIM + .012, 1.05)), col = heaven(d);
+  // What the lights give back to the snow: their mean color, from two looks straight up.
+  float all = .34 * uBass + .33 * uMid + .33 * heard(.35); vec3 shed = mix(vec3(.10, .85, .42), pal(.45), .35) * (.035 + .28 * all * all + .10 * all) + vec3(.010, .014, .022);
+  for (float i = 0.; i < 3.; i++) {
+    float u = (x + pan) * (1. + .12 * i) + i * 3.7, base = RIM + .012 - .016 * i, tall = .40 - .125 * i, h = ridge(u, i) * tall, e = .006, hx = ridge(u + e, i) * tall; if (i < 1.) h *= .72 + .5 * smoothstep(1.4, .3, abs(p.x + .55)); if (y > base + h + px) continue;
+    float down = (base + h - y) / tall, rock = n2(vec2(u * 26. + down * 9., down * 11. + i)) * .55 + n2(vec2(u * 70. - down * 17., down * 27. + i)) * .45, slope = clamp((h - hx) / e * .75 + (rock - .5) * 1.1, -1., 1.);
+    float snow = smoothstep(.62, .38, rock + .55 * down - .18 + .10 * i), face = .5 + .5 * slope; vec3 m = mix(vec3(.016, .019, .026), vec3(.55, .62, .72), snow * (1. - .35 * i)) * (shed * (.35 + 1.25 * face) + vec3(.010, .015, .028) * (.6 + face));
+    if (i > 1.5) { float tree = n2(vec2(u * 60., 4.)) * .5 + n2(vec2(u * 130., 8.)) * .5; h = .030 + .030 * tree + .02 * n2(vec2(u * 6., 1.)); if (y > base + h) continue; m = vec3(.0022, .0036, .0042) + shed * .010; }
+    col = mix(col, mix(m, vec3(.010, .026, .034) + shed * .035, .42 - .20 * i), smoothstep(-px, px, base + h - y));
+  }
+  if (wet > .5) { float F = mix(.42, .90, exp(-deep * 2.4)); col = col * F + vec3(.0012, .0030, .0050); }
+  float mist = exp(-abs(p.y - RIM) * 30.) * (.5 + .6 * n2(vec2(p.x * 2.5 + uTime * .04, uTime * .03))); col += (shed * .10 + vec3(.004, .007, .010)) * mist;
+  return film(col * 1.6);
+}`;
+
 // real: 1 for a lifelike scene, less for one half way. echo: how much of the picture stays behind and is carried outward.
 const SCENES = [
   { name: 'Glass', group: 'Mirrors', code: GLASS + MIRRORS },
@@ -2673,7 +2817,7 @@ const SCENES = [
   { name: 'Hills', group: 'Places', code: HILLS + PLACE },
   // New scenes go at the end: people's saved choice is a place in this list.
   { name: 'Prism', group: 'Classics', code: PRISM + OPEN },
-  { name: 'Aurora', group: 'Places', code: AURORA + PLACE },
+  { name: 'Aurora', group: 'Places', code: AURORA + PLACE, real: .9, size: .55 },
   { name: 'Rain', group: 'Places', code: RAIN + PLACE, real: 1, size: .68 },
   { name: 'Skyline', group: 'Places', code: SKYLINE + PLACE, real: .9, size: .68 },
   { name: 'Fire', group: 'Places', code: FIRE + PLACE },
@@ -2692,7 +2836,7 @@ const SCENES = [
   { name: 'Wires', group: 'Places', code: WIRES + PLACE },
   { name: 'Quilt', group: 'Classics', code: QUILT + PLACE },
   { name: 'Liquid', group: 'Classics', code: LIQUID + OPEN },
-  { name: 'Dunes', group: 'Places', code: DUNES + PLACE },
+  { name: 'Dunes', group: 'Places', code: DUNES + PLACE, real: .9, size: .65 },
   { name: 'Window', group: 'Lifelike', code: WINDOW + PLACE, real: 1 },
   // size: the share of the full size a heavy scene is drawn at.
   { name: 'Ocean', group: 'Lifelike', code: OCEAN + PLACE, real: 1, size: .7 },
@@ -2703,11 +2847,13 @@ const SCENES = [
   { name: 'Candles', group: 'Lifelike', code: CANDLES + PLACE, real: 1, size: .64 },
   { name: 'Nave', group: 'Spaces', code: NAVE + PLACE, real: .9, size: .65 },
   { name: 'Shallows', group: 'Lifelike', code: SHALLOWS + PLACE, real: 1, size: .62 },
+  { name: 'Marbles', group: 'Spaces', code: MARBLES + PLACE, real: .9, size: .6 },
+  { name: 'Snow', group: 'Lifelike', code: SNOW + PLACE, real: 1, size: .62 },
 ];
 const GROUPS = ['Mirrors', 'Stars', 'Classics', 'Places', 'Spaces', 'Lifelike'];
 // The full round never shows two scenes of one group in a row.
 const ROUND = ['Glass', 'Warp', 'Prism', 'Lace', 'Galaxy', 'Tunnel', 'Ink', 'Aurora', 'Waves', 'Crystal', 'Nebula', 'Spectrum',
-  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi', 'Quilt', 'Meadow', 'Crystal', 'Wires', 'Liquid', 'Dunes', 'Quilt', 'Window', 'Ocean', 'Vinyl', 'Blocks', 'Clouds', 'Avenue', 'Candles', 'Nave', 'Shallows'];
+  'Glass', 'Plate', 'Warp', 'Hills', 'Rain', 'Skyline', 'Fire', 'Lava', 'Sun', 'Smoke', 'Neon', 'Strings', 'Rose', 'Jellies', 'Galaxy', 'Lanterns', 'Peacock', 'Fireworks', 'Nebula', 'Koi', 'Quilt', 'Meadow', 'Crystal', 'Wires', 'Liquid', 'Dunes', 'Quilt', 'Window', 'Ocean', 'Vinyl', 'Blocks', 'Clouds', 'Avenue', 'Candles', 'Nave', 'Shallows', 'Marbles', 'Snow'];
 
 // Between scenes: both are drawn whole, and one is turned into the other. Kinds 0 to 4 are the simple edges in START;
 // these start at 5, and each has its moment in the music: see DISSOLVES.
@@ -3350,6 +3496,8 @@ const CHARACTER = {
   Candles: [.12, /candle|light|night|prayer|silent|slow|nocturne|hallelujah|wax|quiet|lullaby|piano|flame|winter/, .7, 0],
   Nave: [.4, /church|cathedral|choir|hymn|organ|bach|gothic|holy|sacred|mass|requiem|stone|glass|ave|gloria/, .6, .15],
   Shallows: [.45, /sea|water|beach|blue|swim|dive|island|coral|fish|summer|reef|lagoon|caribbean|reggae|marley|calypso|holiday/, .2, .4],
+  Marbles: [.45, /marble|glass|play|game|child|toy|jazz|swing|funk|bossa|bounce|jump|hop/, .2, .8],
+  Snow: [.25, /snow|winter|christmas|cold|ice|frost|december|white|jingle|sleigh|silent|walk|lamp/, .5, .2],
   Lanterns: [.3, /lantern|night|wish|light|sky|hope|float|paper|moon|lake/, .35, .2],
   Strings: [.28, /symphon|concerto|sonata|quartet|orchestra|piano|violin|cello|guitar|acoustic|classical|bach|mozart|beethoven|chopin|vivaldi|nocturne/, .45, 0],
 };

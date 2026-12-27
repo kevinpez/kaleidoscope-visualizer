@@ -134,7 +134,7 @@ for word in "${@:2}"; do
     sound=[0-9]*) sound=${word#sound=}; [[ $sound =~ ^[0-9]+$ && $sound -le 100 ]] || { echo "sound goes from 0 to 100" >&2; exit 2; };;
     info) query="$query&info";;
     tone=[0-9]*) query="$query&tone=$(awk -v t="${word#tone=}" 'BEGIN { print t / 100 }')";;
-    auto|everything|mirrors|stars|classics|glass|ink|lace|crystal|warp|nebula|galaxy|tunnel|waves|spectrum|plate|hills|prism|aurora|places|rain|skyline|fire|lava|sun|smoke|neon|strings|rose|jellies|lanterns|peacock|fireworks|koi|meadow|wires|quilt|liquid|dunes|window|spaces|lifelike|ocean|vinyl|blocks|clouds|avenue|candles|nave|shallows) query="$query&scene=$word";;
+    auto|everything|mirrors|stars|classics|glass|ink|lace|crystal|warp|nebula|galaxy|tunnel|waves|spectrum|plate|hills|prism|aurora|places|rain|skyline|fire|lava|sun|smoke|neon|strings|rose|jellies|lanterns|peacock|fireworks|koi|meadow|wires|quilt|liquid|dunes|window|spaces|lifelike|ocean|vinyl|blocks|clouds|avenue|candles|nave|shallows|marbles|snow) query="$query&scene=$word";;
     *) echo "unknown word: $word" >&2; exit 2;;
   esac
 done
