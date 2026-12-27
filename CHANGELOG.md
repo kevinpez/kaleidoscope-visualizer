@@ -11,6 +11,7 @@
 - Two more scenes: Marbles (Spaces) and Snow (Lifelike). Dunes and Aurora are drawn anew: real sand hills with moon shadows and wind ripples, and curtains of light that hang over snow mountains and mirror in the lake.
 - A scene far too heavy for the computer is drawn smaller within a second or two instead of after twelve. Nebula, Candles, Shallows, Clouds and Lava start out lighter, and Strings and the star scenes skip what adds nothing to a point.
 - A new part of a song is a chance to go from a drawn scene to a lifelike one, or back.
+- Scenes grow with the song. Skyline, Candles, Snow, Rain, Jellies, Lanterns, Aurora, Koi and Fireworks start sparse and fill up as it goes on, with a step at every new part; a new song starts them over.
 - Two new rounds to cycle through: Spaces and Lifelike.
 - More variety in which scene comes next. A scene that has not been on for a whole round is owed a turn, more so the longer it waits, and the plain older scenes no longer win every tie against the newer paintings. The music still decides: a calm scene does not come in loud music. What was shown is remembered when a new version takes over.
 - A screen started with `?play=` never shows the controls by itself, only on a click or a key, and they always close again. When its sound input goes away (a TV switched off takes its output with it), the page looks for it every five seconds and goes on listening by itself. Before, the controls stayed on the picture and the sound was not found again.

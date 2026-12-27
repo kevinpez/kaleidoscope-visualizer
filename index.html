@@ -155,6 +155,7 @@ uniform vec2 uHistAt;           // newest row, and how far the next one has come
 uniform vec4 uPlate;            // two vibration patterns of the plate
 uniform float uPlateMix;
 uniform vec4 uFeel;             // energy 0 to 1, bright sound 0 to 1, minor 0 to 1, and how far the phrase has built up
+uniform float uGrow;            // how far the song has grown, 0 sparse to 1 full
 uniform vec4 uGroove;           // kick, snare (its side changes from one to the next), build-up, and letting go after it
 uniform vec2 uChord;            // how far the chord moves the colors, and where in the beat we are, 0 to 1
 uniform sampler2D uNoise;       // 256 x 256 random numbers; the second channel is the first one moved by (37, 17)
@@ -883,16 +884,16 @@ vec3 dusk(vec2 p, float px) {
     float size = 4.6 - 1.05 * i;
     vec2 g = p * size + vec2(i * 5.3 + .3 * sin(uMorph * .1 + i), -rise * size * (.35 + .22 * i));
     vec2 id = floor(g), h = hash2(id + i * 27.), k = hash2(id + i * 61. + 9.);
-    if (k.x > .40 + .05 * i) continue;
+    float there = smoothstep(0., .05, (.42 + .05 * i) * mix(.35, 1.12, uGrow) - k.x); if (there <= 0.) continue;
     vec2 q = (fract(g) - .5 - (h - .5) * .45) * 4.2;
     q.x += .08 * sin(uMorph * .7 + h.x * 30. + q.y);                // they sway
     float level = texture(uSpec, vec2(h.x, .5)).r;
     float d = max(abs(q.x) / (.80 + .22 * q.y) - .5, abs(q.y) - .62);
-    float body = smoothstep(.03 + px * size * 4.2, -.03, d);
+    float body = smoothstep(.03 + px * size * 4.2, -.03, d) * there;
     float flame = exp(-length((q - vec2(0., -.42)) * vec2(1.3, .8)) * 2.4);
     float flick = .85 + .15 * sin(uTime * (7. + 5. * k.y) + h.y * 40.) * (.3 + uHigh);
     vec3 paper = mix(pal(h.x), vec3(1., .52, .16), .55);
-    float lit = (.22 + .5 * level + 1.5 * level * level) * flick * (.45 + .2 * i);
+    float lit = (.22 + .5 * level + 1.5 * level * level) * flick * (.45 + .2 * i) * there;
     col = mix(col, paper * lit * (.35 + 1.5 * flame) * (.85 + .15 * cos(q.x * 26.)), body);
     col += paper * lit * .10 * exp(-dot(q, q) * 1.6);               // its light in the air
   }
@@ -1835,7 +1836,9 @@ vec4 candle(float i) {
   float row = floor(i / 3.);
   return vec4((mod(i, 3.) - 1.) * (.62 + .20 * row) + (h.x - .5) * .34 + .12 * (row - 1.), .25 + .62 * h.y + .10 * row, row * .72 + (h.y - .5) * .34, .090 + .040 * h.x);
 }
-float burn(float i) { float v = heard(.05 + .1 * i); return .22 + .95 * v * v + .22 * v; }
+// They are lit one after another as the song grows; three burn from the start.
+float alight(float i) { return smoothstep(0., .6, mix(3.2, 9.7, uGrow) - mod(i * 4., 9.)); }
+float burn(float i) { float v = heard(.05 + .1 * i); return (.22 + .95 * v * v + .22 * v) * alight(i); }
 vec3 FLAME = vec3(1., .50, .16);
 // The table, or -1. Everything seen along one ray; t is how far it went.
 vec3 along(vec3 o, vec3 d, float px, out float t, bool mirror) {
@@ -1873,7 +1876,8 @@ vec3 along(vec3 o, vec3 d, float px, out float t, bool mirror) {
   // The flames: thin bodies of light that always face you.
   for (float i = 0.; i < 9.; i++) {
     c = candle(i);
-    float own = burn(i), flick = n2(vec2(uTime * 7. + i * 13., i)) - .5, tall = (.13 + .17 * own) * (1. + .16 * flick);
+    float on = alight(i); if (on < .02) continue;
+    float own = burn(i), flick = n2(vec2(uTime * 7. + i * 13., i)) - .5, tall = (.13 + .17 * own) * (1. + .16 * flick) * on;
     vec3 at_ = vec3(c.x, c.y + .012, c.z); float s = dot(at_ - o, normalize(vec3(d.x, 0., d.z))) / length(d.xz);
     if (s < 0. || s > t + .06) continue;
     vec3 q = o + d * s - at_;
@@ -2279,7 +2283,7 @@ vec3 look(vec2 p, float r, float a, float px) {
       // A lotus: three rounds of petals, open wider with its note.
       float v = heard(k.x * 2.); vec2 b = d - vec2(-.02, .02); float ba = atan(b.y, b.x), bl = length(b);
       for (float w = 0.; w < 3.; w++) {
-        float R = (.150 - .040 * w) * (.85 + .25 * v), pa = ba * 8. / TAU + w * .5 + k.y, pt = abs(fract(pa) - .5) * 2.;
+        float R = (.150 - .040 * w) * (.85 + .25 * v) * mix(.55, 1.08, uGrow), pa = ba * 8. / TAU + w * .5 + k.y, pt = abs(fract(pa) - .5) * 2.;
         float shape = R * (.42 + .58 * pow(1. - pt, .55)); float in_ = smoothstep(px * 2., -px * 2., bl - shape);
         vec3 petal = mix(vec3(.95, .82, .86), mix(vec3(.90, .28, .46), pal(k.x), .3), smoothstep(.25, 1., bl / R)) * (.55 + .45 * smoothstep(0., .5, bl / R)) * (1. - .30 * pow(pt, 3.)) * (.70 + .10 * w + .45 * v);
         col = mix(col * (1. - .30 * smoothstep(shape + .025, shape, bl)), petal, in_);
@@ -2400,7 +2404,7 @@ vec3 look(vec2 p, float r, float a, float px) {
     for (float i = 0.; i < 4.; i++) {
       float size = i < 2. ? 1.5 + .55 * i : 3.6 + 1.7 * i; vec2 x = rot(i * 1.3 + .2) * w * size + i * 5.7, id = floor(x), h = hash2(id + i * 17.);
       float clock = uTime * (.75 + .35 * h.y) * (i < 2. ? .62 : 1.3) + h.x * 7., at = fract(clock); vec2 k = hash2(id + floor(clock) * 3.1 + i * 7.), v = fract(x) - .5 - (k - .5) * .34;
-      float level = heard(k.x), far = length(v), front = at * .33, on = i < 2. ? level * (.35 + level) * 1.25 : step(k.y, .35 + .6 * uHigh) * .45;
+      float level = heard(k.x), far = length(v), front = at * .33, on = i < 2. ? level * (.35 + level) * 1.25 : step(k.y, mix(.10, .50, uGrow) + .6 * uHigh) * .45;
       on *= (1. - at) * (1. - at) * smoothstep(0., .05, at) * smoothstep(.36, .28, far) * smoothstep(.16, .05, foot * size);
       float g = (far - front) * (i < 2. ? 26. : 20.), wave = sin(g * 2.6) * exp(-g * g * .16);
       slope += v / max(far, .01) * wave * on * .62 * mat2(cos(i * 1.3 + .2), -sin(i * 1.3 + .2), sin(i * 1.3 + .2), cos(i * 1.3 + .2));
@@ -2442,7 +2446,7 @@ vec3 look(vec2 p, float r, float a, float px) {
   // Falling rain, near and far, lit by the lamps behind it.
   for (float i = 0.; i < 3.; i++) {
     float size = 16. + 15. * i, lean = .05; vec2 x = vec2((p.x + p.y * lean) * size + i * 3.3, p.y * (1.5 + .5 * i) + uTime * (3.6 - .6 * i)), id = vec2(floor(x.x), 0.); vec2 h = hash2(id + i * 9.); x.y += h.x * 13.; id.y = floor(x.y); vec2 k = hash2(id + i * 40.);
-    float line = smoothstep(.5, .0, abs(fract(x.x) - .3 - .4 * k.x) * size * .055 / (px * 13. + .012)) , len = fract(x.y); line *= smoothstep(0., .06, len) * smoothstep(.34, .10, len) * step(k.y, .30 + .45 * uHigh);
+    float line = smoothstep(.5, .0, abs(fract(x.x) - .3 - .4 * k.x) * size * .055 / (px * 13. + .012)) , len = fract(x.y); line *= smoothstep(0., .06, len) * smoothstep(.34, .10, len) * step(k.y, mix(.08, .42, uGrow) + .45 * uHigh);
     col += (vec3(.20, .25, .32) + 2.2 * shore(vec2(p.x / LENS, .09))) * line * (.055 + .10 * uHigh);
   }
   col *= 1. - .18 * dot(p * vec2(.5, .7), p * vec2(.5, .7)); return film(max(col - .0016, 0.) * 2.05);
@@ -2505,7 +2509,7 @@ vec3 look(vec2 p, float r, float a, float px) {
     float lane = fract(i * .382 + .11); vec2 c = vec2((lane * 2. - 1.) * (1.62 + .12 * z * .5) + .10 * sin(uTime * .11 + i * 2.), y); if (i > 12.5) c.x = 1.45 * (h.x > .5 ? 1. : -1.);
     vec2 q = (p - c) / size; q = rot(.26 * sin(uTime * .13 + i * 1.7)) * q; if (abs(q.x) > .85 || q.y > .62 || q.y < -1.5) continue;
     float level = heard(h.x), haze = exp(-(z - 1.) * .27), soft = px / size + .0012 + (i > 12.5 ? .008 : 0.) + .0009 * z;
-    vec4 j = jelly(q, i, h, level, soft); vec3 water = sea(p);
+    vec4 j = jelly(q, i, h, level, soft) * smoothstep(0., 1., mix(5., 15., uGrow) - mod(i * 5., 14.)); vec3 water = sea(p);
     col = mix(col, water * .55, j.a * haze) + j.rgb * haze * vec3(.90, .97, 1.) * 1.25;
     col += mix(pal(h.x), vec3(.4, .8, 1.), .3) * exp(-dot(q, q) * 4.2) * (.006 + .085 * level * level) * haze * smoothstep(.85, .5, abs(q.x)) * smoothstep(-1.5, -.8, q.y) * smoothstep(.62, .3, q.y);
   }
@@ -2548,7 +2552,7 @@ vec3 facade(vec3 q, vec3 n, vec2 id, vec4 T, float t, float px, float part) {
   // Offices: bands of glass, or single windows; who is in does not change with the music, how bright it is does.
   vec2 many = mix(vec2(13., 11.), vec2(19., 15.), step(.5, k.x)); vec2 g = vec2(u, q.y) * many, w = floor(g), f = fract(g) - .5; float foot = t * px * .8;
   vec2 pane = k.y > .62 ? vec2(.47, .27) : vec2(.31, .34), e = smoothstep(pane + foot * many, pane - foot * many, abs(f)); float glass = e.x * e.y, fine = clamp(foot * many.x * 1.6, 0., 1.);
-  vec2 r1 = hash2(w + id * 17.3 + n.x * 5.), r2 = hash2(vec2(floor(w.x / 4.), w.y) + id * 9.1); float in_ = max(step(r1.x, .20 + .22 * h.y), step(r2.x, .16)) * (.35 + .9 * r1.y);
+  vec2 r1 = hash2(w + id * 17.3 + n.x * 5.), r2 = hash2(vec2(floor(w.x / 4.), w.y) + id * 9.1); float in_ = max(step(r1.x, (.20 + .22 * h.y) * mix(.35, 1.3, uGrow)), step(r2.x, mix(.04, .22, uGrow))) * (.35 + .9 * r1.y);
   in_ = mix(in_ * glass, .17 * 4. * pane.x * pane.y, smoothstep(.5, 1., fine)); vec3 lamp = mix(mix(vec3(1., .68, .36), vec3(.80, .90, 1.), step(.55, r2.y)), own, .30 + .25 * level);
   col += lamp * in_ * (.13 + .30 * level + 1.45 * level * level);
   col += glass * (1. - step(.01, in_)) * dusk(reflect(normalize(vec3(.2, .02, 1.)), n + vec3(.02 * (r1 - .5), 0.))) * .045;
@@ -2713,7 +2717,7 @@ vec3 look(vec2 p, float r, float a, float px) {
   for (float i = 0.; i < 8.; i++) {
     float z = .55 + .62 * i + .10 * i * i, size = 2.7 + .25 * i; if (z > t + .5) break; vec2 w = eye.xy + d.xy / d.z * z, x = w * size + vec2(.35 * sin(uTime * .5 + i * 2. + w.y * 1.4) + uTime * .16 + .15 * sin(uTime * .23), uTime * (.95 + .1 * i) * .72) + i * 13.7, id = floor(x), h = hash2(id + i * 31.), k = hash2(id + i * 7. + 90.);
     float rad = (.016 + .020 * k.x) * size * .62, blur = px * z * size * .8 + .055 * max(0., 1.4 - z) * size, far = length(fract(x) - .5 - (h - .5) * .62 - .09 * vec2(sin(uTime * 1.3 + k.x * 40.), 0.)); if (far > rad + blur) continue;
-    vec3 L = lit(vec3(w, z), .10); col += (L * .62 + vec3(.022, .026, .036)) * smoothstep(rad + blur, rad - blur, far) * (rad * rad / (rad * rad + blur * blur)) * .95 * step(k.y, .82) * (.75 + .6 * uHigh);
+    vec3 L = lit(vec3(w, z), .10); col += (L * .62 + vec3(.022, .026, .036)) * smoothstep(rad + blur, rad - blur, far) * (rad * rad / (rad * rad + blur * blur)) * .95 * step(k.y, mix(.25, .95, uGrow)) * (.75 + .6 * uHigh);
   }
   return film(max(col - .002, 0.) * 1.45);
 }`;
@@ -2773,7 +2777,7 @@ vec3 curtains(vec3 d) {
     float slow = uTime * .035 + uMorph * .02; vec2 w = x * .30 + vec2(slow, -slow * .4); float fold = (n2(w * 1.1) - .5) * 3.6 + (n2(w * 2.9 + 5.) - .5) * 1.15 + .22 * sin(x.x * .9 + uTime * .35 + uTravel * 5.) * (.4 + 1.4 * uBass);
     float line = x.y * .42 - 1.45 + fold, near = abs(fract(line) - .5) * 2.; float which = floor(line); float at = n2(vec2(x.x * .30 + which * 7.3, which * 3. + 9.)), pitch = clamp((at - .18) * 1.55, 0., 1.), level = heard(pitch);
     float fine = .35 + .65 * n2(vec2(x.x * 5.5 + fold * 6. + which * 9. + uTime * .30, which)) * (.78 + .44 * n2(vec2(x.x * 12. + fold * 9. - uTime * .5, which + 4.)));
-    float tall = .22 + .30 * n2(vec2(x.x * .5 + 3., which)) + .85 * level, foot = smoothstep(.0, .045, u), body = foot * exp(-u / tall * 1.9), thin = exp(-pow((1. - near) * 5.2, 2.) ) ;
+    float tall = (.22 + .30 * n2(vec2(x.x * .5 + 3., which)) + .85 * level) * mix(.55, 1.15, uGrow), foot = smoothstep(.0, .045, u), body = foot * exp(-u / tall * 1.9), thin = exp(-pow((1. - near) * 5.2, 2.) ) ;
     vec3 low = mix(vec3(.10, 1., .42), pal(pitch), .34), top = mix(vec3(.62, .16, .95), pal(fract(pitch + .3)), .40); vec3 c = mix(low, top, smoothstep(.10, .75, u)) + vec3(.95, .25, .45) * exp(-u * 26.) * .5 * level;
     sum += c * thin * body * fine * (.16 + 1.25 * level) * exp(-dot(x, x) * .012);
   }
@@ -3222,7 +3226,7 @@ function keepPast(dt) {
 }
 // The mood of the music, over many seconds rather than single beats.
 // energy: 0 calm to 1 intense. light: 0 dark to 1 bright sound. minor: 0 major (warm) to 1 minor (cool).
-const mood = Analysis.newMood();
+const mood = Analysis.newMood(); mood.growth = Analysis.newGrowth();   // kept in the mood, so a new version goes on where the old one was
 const notes = new Float32Array(12);  // how much of each of the twelve notes is heard
 let noteEar, noteBins;               // a finer analyser that can tell single notes apart
 // Phrases and parts of the song: see src/analysis.js. swell follows the phrase, gentler in calm music.
@@ -3238,6 +3242,7 @@ function feel(dt) {
   swell = form.build * (0.55 + 0.45 * mood.energy) * (calm.matches ? 0.4 : 1);
   if (form.event) phraseEnds();
   if (form.event === 2) Analysis.settle(groove);
+  Analysis.hearGrowth(mood.growth, { heard: on, energy: mood.energy, event: form.event, big: form.big }, dt);
   Analysis.hearGroove(groove, { heard: on, bins, hz: on ? binHz() : 1, readNotes }, dt);
   // Chords next to each other on the circle of fifths get neighboring colors; home and its fifth differ a little, far chords more.
   const goal = on && groove.root >= 0 ? (((groove.root * 7) % 12) / 11 - 0.5) * 0.30 + (groove.minor ? 0.05 : -0.03) : 0;
@@ -3336,7 +3341,7 @@ function move(dt) {
   motion.zoom += (1 + 0.36 * m * levels.bass - motion.zoom) * ease(14, dt);
   for (let i = 0; i < 4; i++) ripples[i] = Math.min(9, ripples[i] + dt);
   for (const b of bursts) b[0] = Math.min(9, b[0] + dt);
-  if (bursts[0][0] > 2.4 - mood.energy) launch();
+  if (bursts[0][0] > 3.2 - mood.energy - 1.4 * mood.growth.at) launch();
   tone += (settings.tone - tone) * ease(8, dt);
   const goal = PALETTES[settings.follow ? moodPalette(dt) : settings.palette].c;
   colors.forEach((c, i) => rgb(goal[i]).forEach((v, k) => { c[k] += (v - c[k]) * ease(settings.follow ? 0.25 : 3, dt); }));
@@ -3370,6 +3375,7 @@ function drawScene(which, now, radius, side, to = scene) {
   gl.uniform2f(u.uChord, lean * (SCENES[which].name === 'Prism' ? 0 : SCENES[which].code.includes('HANDS = .3') ? 0.45 : 1), groove.phase);   // a place keeps most of its own light, a prism all of its rainbow
   if (u.uBurst) gl.uniform4fv(u.uBurst, bursts.flat());
   gl.uniform4f(u.uFeel, mood.energy, mood.light, mood.minor, swell);
+  gl.uniform1f(u.uGrow, mood.growth.at);
   gl.uniform2f(u.uIris, radius, side);
   gl.uniform1f(u.uChange, stage.change);
   gl.uniform1f(u.uTime, now % 3600);
@@ -3573,7 +3579,7 @@ async function readSong() {
     if (artist && short.toLowerCase().startsWith(artist.toLowerCase())) short = short.slice(artist.length).replace(/^\s*[-–—:|]\s*/, '') || short;
     if (short.toLowerCase() === title) return;
     const first = !title; title = short.toLowerCase(); singer = artist.toLowerCase();
-    Analysis.resetForm(form);
+    Analysis.resetForm(form); Analysis.startGrowth(mood.growth);
     if (held) return;
     $('song').replaceChildren(Object.assign(document.createElement('b'), { textContent: short }), artist);
     $('song').classList.add('on'); setTimeout(() => $('song').classList.remove('on'), 9000);

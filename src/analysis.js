@@ -385,7 +385,22 @@
     if (clear && at === g.next) { g.changed = at % 12 !== g.root; g.root = at % 12; g.minor = at >= 12; g.next = -1; } else g.next = clear ? at : -1;
   }
 
+  // How far a song has grown, 0 to 1: it starts sparse, fills up over about three minutes, faster in lively music, and
+  // takes a step with every new part. now: { heard, energy, event, big } where event and big come from hearForm.
+  function newGrowth() { return { at: 0.35, goal: 0.35, quiet: 0, full: 0 }; }
+  function startGrowth(g) { g.goal = 0.1; g.full = 0; }
+  function hearGrowth(g, now, dt) {
+    const was = g.quiet;
+    g.quiet = now.heard ? 0 : g.quiet + dt;
+    if (was < 3 && g.quiet >= 3) startGrowth(g);             // a silence: whatever comes next is another song
+    if (now.heard) g.goal = clamp(g.goal + dt / 260 * (0.6 + 0.8 * now.energy) + (now.event === 2 ? (now.big ? 0.16 : 0.09) : 0));
+    // Music without an end, like a radio, never says where a song stops: after a while at its fullest a new chapter begins.
+    g.full = g.goal >= 1 ? g.full + dt : 0;
+    if (g.full > 150 && now.event) { g.goal = 0.3; g.full = 0; }
+    g.at += (g.goal - g.at) * ease(g.goal > g.at ? 0.35 : 0.12, dt);
+  }
+
   return { clamp, ease, BANDS, BEAT_GAP, meanOf, track, hear, hearing, bandEdges, hearSilence, hearSpectrum, hearBeat, risingZero,
     newMood, MAJOR, MINOR, keyFit, hearNotes, feel, hearParts,
-    HOP, newForm, hearForm, resetForm, shapeGap, newGroove, hearGroove, settle };
+    HOP, newForm, hearForm, resetForm, shapeGap, newGroove, hearGroove, settle, newGrowth, startGrowth, hearGrowth };
 });
