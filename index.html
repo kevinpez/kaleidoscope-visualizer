@@ -3502,6 +3502,8 @@ const CHARACTER = {
   Strings: [.28, /symphon|concerto|sonata|quartet|orchestra|piano|violin|cello|guitar|acoustic|classical|bach|mozart|beethoven|chopin|vivaldi|nocturne/, .45, 0],
 };
 const recent = [];
+let turns = 0;                    // scene changes so far, and at which of them each scene was last on:
+const seen = {};                  // a scene that has not come for a whole round is owed a turn
 let title = '', singer = '';
 const taste = (name = SCENES[stage.now].name) => settings.taste[name] || 0;
 const real = i => !!SCENES[i].real;
@@ -3509,11 +3511,16 @@ function nextScene(back = '', why = 'phrase') {
   // The best match for the mood and the song that was not on just now.
   const now = SCENES[stage.now], names = [...new Set(pool())].filter(n => n !== now.name);
   recent.unshift(now.name); recent.length = Math.min(recent.length, 9);
+  seen[now.name] = turns++;
   let best = -9;
+  const drums = Math.min(mood.beats / 2, 1);
   for (const n of names) {
-    const [energy, words, sad = mood.minor, beat = Math.min(mood.beats / 2, 1)] = CHARACTER[n] || [.5, /^$/], ago = recent.indexOf(n);
-    const score = -1.3 * Math.abs(energy - mood.energy) - 0.35 * Math.abs(sad - mood.minor) - 0.45 * Math.abs(beat - Math.min(mood.beats / 2, 1)) + (settings.taste[n] === -1 ? -5 : 0.12 * taste(n)) + (words.test(title + ' ' + singer) ? 0.3 : 0)
+    // A scene that does not say how sad it is or how much beat it wants suits everything a little, and nothing exactly.
+    const [energy, words, sad, beat] = CHARACTER[n] || [.5, /^$/], ago = recent.indexOf(n);
+    const away = Math.min((turns - (seen[n] ?? -names.length)) / names.length, 3);      // in rounds
+    const score = -1.3 * Math.abs(energy - mood.energy) - 0.35 * (sad === undefined ? 0.3 : Math.abs(sad - mood.minor)) - 0.45 * (beat === undefined ? 0.3 : Math.abs(beat - drums)) + (settings.taste[n] === -1 ? -5 : 0.12 * taste(n)) + (words.test(title + ' ' + singer) ? 0.3 : 0)
       - (ago < 0 ? 0 : 1.6 * Math.exp(-ago / 4)) - (SCENES[sceneNumber(n)].group === now.group ? 0.25 : 0) + 0.2 * Math.random()
+      + 0.6 * Math.min(away, 1) + 0.15 * Math.max(away - 1, 0)       // long unseen: more and more welcome
       + (why !== 'phrase' && real(sceneNumber(n)) !== real(stage.now) ? 0.3 : 0);     // a new part is a chance to go from a drawn world to a lifelike one, or back
     if (score > best) { best = score; stage.want = sceneNumber(n); }
   }
@@ -4024,7 +4031,7 @@ function handOver() {
   return structuredClone({
     settings: { ...settings, scene: 0 },
     round: settings.scene === 0 || settings.scene > 100 ? (settings.scene ? GROUPS[settings.scene - 101] : '') : SCENES[settings.scene - 1].name,
-    scene: SCENES[stage.now].name, time: stage.time, place, mood, notes, feelNow, motion, groove, ears, spectrum, song, colors, tone, light,
+    scene: SCENES[stage.now].name, time: stage.time, place, recent, turns, seen, mood, notes, feelNow, motion, groove, ears, spectrum, song, colors, tone, light,
   });
 }
 function takeOver(from) {
@@ -4037,6 +4044,7 @@ function takeOver(from) {
   const one = sceneNumber(from.round), some = GROUPS.indexOf(from.round);
   setScene(one >= 0 ? one + 1 : some >= 0 ? 101 + some : 0);
   if (cycling() && pool()[from.place] === from.scene) place = from.place;
+  if (from.seen) { recent.splice(0, 9, ...from.recent); turns = from.turns; Object.assign(seen, from.seen); }
   stage.time = from.time; showTaste();
   Object.assign(motion, from.motion); if (from.groove) Object.assign(groove, from.groove); Object.assign(ears, from.ears); Object.assign(song, from.song);
   spectrum.set(from.spectrum); tone = from.tone; Object.assign(light, from.light);
