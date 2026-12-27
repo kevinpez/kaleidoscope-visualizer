@@ -3121,7 +3121,7 @@ const DISSOLVES = {
   part: { calm: [8, 6, 11, 5], lively: [9, 13, 7, 11, 12] },
   phrase: { calm: [6, 5, 8, 1, 12], lively: [12, 13, 2, 0, 5, 9, 4] },
 };
-const LASTS = { 5: 8, 6: 10, 7: 5, 8: 8, 9: 6, 10: 6, 11: 6, 12: 8, 13: 8 };
+const LASTS = { 5: 8, 6: 10, 7: 5, 8: 8, 9: 6, 10: 6, 11: 6, 12: 8, 13: 7 };
 const used = [];                  // the last kinds, so that none comes back soon
 function pickDissolve(why) {
   // Between a drawn world and a lifelike one the eye is refocused, unless a drop calls for more.
@@ -3136,7 +3136,7 @@ const gate = new Float32Array(BANDS), gateBytes = new Uint8Array(BANDS);
 function dissolve(dt) {
   const beatTime = form.gaps.length >= 4 ? clamp([...form.gaps].sort((a, b) => a - b)[form.gaps.length >> 1], 0.35, 0.8) : 0.6;
   const length = clamp(LASTS[stage.change] * beatTime * (mood.energy < 0.35 ? 1.35 : 1), 2, 7.5);
-  stage.iris += dt / length * (0.62 + 1.25 * levels.beat + 0.25 * levels.bass);
+  stage.iris += dt / length * (0.85 + 1.1 * levels.beat + 0.25 * levels.bass);
   // Columns: each opens by itself while its pitch sounds; near the end the rest follow.
   if (stage.change === 13) for (let i = 0; i < BANDS; i++) {
     gate[i] = Math.max(gate[i] + dt / length * (0.25 + 2.6 * spectrum[i]), clamp((stage.iris - 0.62) / 0.36 - 0.12 * Math.sin(i * 1.7)));
