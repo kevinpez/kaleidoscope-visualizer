@@ -155,6 +155,8 @@ uniform vec2 uHistAt;           // newest row, and how far the next one has come
 uniform vec4 uPlate;            // two vibration patterns of the plate
 uniform float uPlateMix;
 uniform vec4 uFeel;             // energy 0 to 1, bright sound 0 to 1, minor 0 to 1, and how far the phrase has built up
+uniform vec4 uGroove;           // kick, snare (its side changes from one to the next), build-up, and letting go after it
+uniform vec2 uChord;            // how far the chord moves the colors, and where in the beat we are, 0 to 1
 uniform sampler2D uNoise;       // 256 x 256 random numbers; the second channel is the first one moved by (37, 17)
 const float PI = 3.14159265, TAU = 6.2831853;
 
@@ -166,7 +168,8 @@ vec2 hash2(vec2 p) {
 }
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 vec3 pal(float t) {
-  t = clamp(t, 0., 1.) * 4.;
+  t = clamp(t, 0., 1.) + uChord.x;
+  t = (1. - abs(1. - abs(t))) * 4.;                 // past either end the colors turn back
   int i = int(min(floor(t), 3.));
   return mix(uPal[i], uPal[i + 1], smoothstep(0., 1., t - float(i)));
 }
@@ -1451,9 +1454,13 @@ vec3 look(vec2 p, float r, float a, float px) {
 
 // Shared by every scene, so that a scene change meets on one edge.
 const START = `
+const float HANDS = 1.;          // how much the drums move the camera
 void main() {
   vec2 p = (gl_FragCoord.xy * 2. - uRes) / min(uRes.x, uRes.y);
   float px = 2. / min(uRes.x, uRes.y);
+  // The snare turns the picture a hair to one side and the next one to the other; the kick gives it a small push toward
+  // you. A build-up draws you slowly in, and when it lets go the picture opens wide.
+  p = rot(.016 * HANDS * uGroove.y) * p * (1. - .020 * HANDS * uGroove.x) * (1. - .13 * uGroove.z + .07 * uGroove.w);
   float r = length(p), r0 = max(r, 1e-4);
   float a = atan(p.y, p.x), w = TAU / uMirrors;
 
@@ -1484,7 +1491,7 @@ const END = `
 const OPEN = START + `
   vec3 col = look(p * r / r0, r, a, px);` + END;
 // Places that look real: a beat only makes the air tremble; a full ripple would look like a bubble there.
-const PLACE = OPEN.replace('.11 * dot(ring', '.022 * dot(ring').replace('- .05 * wave_', '- .010 * wave_').replace('.55 * wave_', '.40 * wave_').replace('.05 * dot(puff', '.015 * dot(puff');
+const PLACE = OPEN.replace('.11 * dot(ring', '.012 * dot(ring').replace('- .05 * wave_', '- .010 * wave_').replace('.55 * wave_', '.40 * wave_').replace('.05 * dot(puff', '.015 * dot(puff').replace('HANDS = 1.', 'HANDS = .3');
 const MIRRORS = START + `
   // The mirrors: fold every direction into one wedge, then fold along its length.
   a = mod(a + uTurn, 2. * w);
@@ -1791,8 +1798,8 @@ vec3 look(vec2 p, float r, float a, float px) {
         // The groove under the needle, lit by what it has just played.
         float at_ = length(TIP.xz), since = mod(atan(TIP.z, TIP.x) - A, TAU);                            // how far it has turned since the needle
         float w = texture(uWave, vec2(fract(since * .55), .5)).r * 2. - 1.;
-        float off = abs(R - at_ - .020 * w * exp(-since * .25) * smoothstep(0., .12, since));
-        play = (smoothstep(.0035 + foot, .0008, off) + .30 * exp(-off * 85.)) * exp(-since * .55);
+        float off = abs(R - at_ - .011 * w * exp(-since * .4) * smoothstep(0., .12, since));
+        play = (smoothstep(.0022 + foot, .0004, off) * (.25 + 1.1 * n2(vec2(spin * 34., 5.))) + .16 * exp(-off * 60.) * (.4 + groove)) * exp(-since * 1.05);
       }
     } else {
       // The platter's rim with its row of dots, then the deck.
@@ -1821,8 +1828,8 @@ vec3 look(vec2 p, float r, float a, float px) {
     // Dust.
     vec2 g = vec2(spin * 60. / TAU * 6., R * 70.); vec2 h = hash2(floor(g)); 
     if (R > .335 && R < 1. && h.x > .93) col += vec3(.9, .8, .7) * smoothstep(.10, .02, length((fract(g) - .2 - .6 * h.yx) * vec2(TAU * R / 360., 1. / 70.) * 70.)) * (.03 + .35 * uHigh);
-    vec3 tint = mix(pal(.15 + .7 * heard(.3)), vec3(1., .8, .55), .25);
-    col += tint * play * (.35 + 1.4 * uMid + .8 * uBass);
+    vec3 tint = mix(pal(.15 + .7 * heard(.3)), vec3(1., .72, .42), .60);
+    col += tint * play * (.16 + .75 * uMid + .5 * uBass);
     // The table is out of focus far away: let it sink into the dark.
     col *= mix(1., .45, smoothstep(1.3, 2.4, t)); col = mix(col, room(d, .03), smoothstep(1.7, 4.2, t));
   }
@@ -1917,7 +1924,9 @@ vec3 look(vec2 p, float r, float a, float px) {
     // Light comes through the lid as it does through dark glass: strongest inside the rim.
     float pane = smoothstep(.075, .13, edge);
     col += glow * lit * (.06 + .50 * pane * smoothstep(.55, .0, length(l)));
-    col += mix(glow, vec3(1.), .35) * smoothstep(.018 + foot, .0, abs(edge - .085)) * (.03 + 1.6 * lit);
+    // The rounded rim catches the lamp above; a loud block also lets its own light out there.
+    float rim = smoothstep(.10 + foot, .02, edge) / (1. + foot * 14.);
+    col += rim * (vec3(.62, .60, .58) * pow(max(dot(reflect(d, n), normalize(vec3(.25, .9, -.35))), 0.), 14.) * .55 * shade + glow * lit * .85);
   } else {
     float x = side < .5 ? l.y : l.x, down = k.x - at_.y; edge = .5 - abs(x);
     vec2 o = side < .5 ? vec2(-way.x, 0.) : vec2(0., -way.y); vec3 m = column(c + .5 + o);
@@ -1929,11 +1938,12 @@ vec3 look(vec2 p, float r, float a, float px) {
     // The sides glow from the top down; the neighbor's lid mirrors in the foot.
     float slot = smoothstep(.0, .04 + foot, edge - .05);
     col += glow * lit * (1.5 * exp(-down * 1.15) + .05) * slot;
-    col += mix(glow, vec3(1.), .3) * lit * smoothstep(.05, .0, abs(down - .05)) * .9;
+    col += glow * lit * exp(-down * 9.) * .5;
     col += pal(m.z) * m.y * .8 * exp(-rise * 3.);
   }
   // Highs: a glint runs along the rims.
-  col += vec3(1., .95, .9) * smoothstep(.02 + foot, .0, abs(edge - .02)) * uHigh * .35 * step(.62, hash2(c + floor(uTime * 6.)).x);
+  vec2 lucky = hash2(c + floor(uTime * 5.) * 3.); vec2 corner = abs(l) - .44;
+  if (side < -.5) col += vec3(1., .95, .9) * exp(-dot(corner, corner) * 900. / (1. + foot * 40.)) * uHigh * 1.3 * step(.70, lucky.x) * step(l.x * (lucky.y - .5), 0.);
   // A beat runs outward over the floor.
   vec4 ring = exp(-pow((length(at_.xz) - uRipples * 13.) / 1.1, vec4(2.))) * exp(-uRipples * 1.7);
   col += glow * dot(ring, vec4(1.)) * (.05 + .30 * k.y);
@@ -1972,7 +1982,7 @@ vec3 look(vec2 p, float r, float a, float px) {
   vec3 d = normalize(vec3(p.x, p.y - .30, 1.55));
   d.xy = rot(.05 * sin(uTime * .11)) * d.xy; d.xz = rot(.14 * sin(go * .045 + 1.2)) * d.xz;
   vec3 back = heaven(d);
-  float jit = hash2(gl_FragCoord.xy + fract(uTime) * 61.).x;
+  float jit = fract(dot(floor(gl_FragCoord.xy), vec2(.7548777, .5698403)) + floor(uTime * 60.) * .618034);   // evenly spread, and different in the next picture
   // March only through the layer that can hold cloud.
   float t = 0.; float roof = 3.6 + .7 * uFeel.w, end = 38.;
   if (eye.y > roof && d.y < 0.) t = (roof - eye.y) / d.y;
@@ -1982,12 +1992,14 @@ vec3 look(vec2 p, float r, float a, float px) {
   t *= .9 + .2 * jit;
   float glare = pow(max(dot(d, SUN), 0.), 5.);
   vec3 warm = mix(vec3(1.70, .74, .30), vec3(1.5, .60, .44), uFeel.z), cool = mix(vec3(.12, .15, .30), pal(.85) * .35, .22);
-  for (int i = 0; i < 58; i++) {
+  float gap_ = 0.;
+  for (int i = 0; i < 64; i++) {
     if (t > end || clear < .03) break;
     vec3 q = eye + d * t;
     float s = thick(q, t < 14.);
+    if (s > 0. && gap_ > .06) { t -= gap_ * .8; gap_ = 0.; continue; }                      // stepped in too deep: go back to the edge
     if (s > 0.) {
-      float dense = clamp(s * 1.5, 0., 1.), toSun = clamp(thick(q + SUN * .45 + vec3(0., .18, 0.), false) * .8, 0., 1.4), step_ = (.085 + .032 * t) * (.8 + .4 * jit);
+      float dense = smoothstep(0., 1.1, s), toSun = clamp(thick(q + SUN * .45 + vec3(0., .18, 0.), false) * .8, 0., 1.4), step_ = (.085 + .032 * t) * (.8 + .4 * jit);
       // Lit edges against the sun, powdery inside, blue in the shade.
       float light = exp(-toSun * 3.4) * (1. - .55 * exp(-dense * 4.));
       float high = clamp(q.y * .30 + .35, 0., 1.);
@@ -2000,7 +2012,7 @@ vec3 look(vec2 p, float r, float a, float px) {
       float k = 1. - exp(-dense * step_ * 3.4);
       col += clear * k * c; clear *= 1. - k;
       t += step_;
-    } else t += max(-s * .55, .08 + .035 * t);
+    } else { gap_ = max(-s * .5, .07 + .028 * t); t += gap_; }
   }
   col += back * clear;
   // Beats: a slow brightening that runs over the tops.
@@ -2126,32 +2138,37 @@ float burn(float i) { float v = heard(.05 + .1 * i); return .22 + .95 * v * v + 
 vec3 FLAME = vec3(1., .50, .16);
 // The table, or -1. Everything seen along one ray; t is how far it went.
 vec3 along(vec3 o, vec3 d, float px, out float t, bool mirror) {
-  t = 1e3; float who = -1.; vec3 n = vec3(0.);
+  t = 1e3; float who = -1., cover = 1.; vec3 n = vec3(0.);
   vec4 c;
   for (float i = 0.; i < 9.; i++) {
     c = candle(i); vec2 m = o.xz - c.xz;
-    float A = dot(d.xz, d.xz), b = dot(m, d.xz), k = b * b - A * (dot(m, m) - c.w * c.w);
+    float A = dot(d.xz, d.xz), b = dot(m, d.xz), miss = abs(m.x * d.z - m.y * d.x) / sqrt(A), k = b * b - A * (dot(m, m) - c.w * c.w);
     if (k < 0.) continue;
     float s = (-b - sqrt(k)) / A, y = o.y + d.y * s;
-    if (s > 0. && s < t && y < c.y && y > 0.) { t = s; who = i; n = vec3((m + d.xz * s) / c.w, 0.).xzy; }
+    if (s > 0. && s < t && y < c.y && y > 0.) { t = s; who = i; n = vec3((m + d.xz * s) / c.w, 0.).xzy; cover = smoothstep(0., 1.6 * px * -b / A / 2.1, c.w - miss); }
     s = (c.y - .012 - o.y) / d.y;                                                                     // the melted top
-    if (s > 0. && s < t && length(m + d.xz * s) < c.w) { t = s; who = i; n = vec3(0., 1., 0.); }
+    if (s > 0. && s < t && length(m + d.xz * s) < c.w) { t = s; who = i; n = vec3(0., 1., 0.); cover = 1.; }
   }
   vec3 col = vec3(0.);
   if (who >= 0.) {
     c = candle(who); vec3 q = o + d * t; vec2 l = q.xz - c.xz;
     float round_ = atan(l.y, l.x), below = c.y - q.y, own = burn(who);
-    float runs = n2(vec2(round_ * 2.6 + who * 9., q.y * 1.4)), drip = smoothstep(.60, .78, runs) * smoothstep(.30 + .5 * n2(vec2(round_ * 3., who)), .0, below);
+    float runs = n2(vec2(round_ * 5.5 + who * 9., q.y * .8 + who)), long_ = .10 + .34 * n2(vec2(floor(round_ * 5.5 + who * 9. + .5), who + 3.));
+    float drip = smoothstep(.52, .95, runs) * smoothstep(long_, long_ * .55, below), side_ = dot(n, normalize(vec3(-d.z, 0., d.x)));
+    n = normalize(n + vec3(-n.z, 0., n.x) * (n2(vec2(round_ * 5.5 + who * 9. + .4, q.y * .8 + who)) - runs) * 1.6 * smoothstep(long_, long_ * .55, below));
     vec3 wax = mix(vec3(.86, .74, .58), pal(.05 + .1 * who), .16);
     // Light soaks down through the wax from the flame above it.
-    col = wax * FLAME * 1.15 * own * (1.25 * exp(-below * 8.5) + .30 * exp(-below * 2.6)) * (.62 + .38 * abs(dot(n, d))) * (1. + .30 * drip);
-    if (n.y > .5) { float rad = length(l) / c.w; col = wax * vec3(1.15, .66, .28) * own * (.75 + 1.1 * exp(-rad * 2.6)) * (.86 + .2 * n2(l * 60.)) + vec3(1., .7, .4) * smoothstep(.10, .0, abs(rad - .95)) * own * .5; }
+    col = wax * FLAME * 1.15 * own * (1.25 * exp(-below * 8.5) + .30 * exp(-below * 2.6)) * (.50 + .50 * sqrt(max(1. - side_ * side_, 0.))) * (1. + .22 * drip) * (.93 + .14 * n2(vec2(round_ * 3., q.y * 9.)));
+    if (n.y > .5) { float rad = length(l) / c.w; float pool = smoothstep(.80, .70, rad + .10 * n2(l * 30.));
+      col = wax * vec3(1.15, .66, .28) * own * mix(.95, .62 + 1.3 * exp(-rad * 3.2), pool);                                    // clear wax around the wick, a paler lip
+      vec2 to = normalize(d.xz + 1e-4); col += vec3(1.6, 1., .5) * own * pool * exp(-pow(dot(l, vec2(-to.y, to.x)) / .010, 2.)) * smoothstep(0., .5, dot(l, -to) / c.w) * .8; }
     for (float i = 0.; i < 9.; i++) {
       if (i == who) continue;
       vec4 e = candle(i); vec3 L = vec3(e.x, e.y + .09, e.z) - q; float f2 = dot(L, L);
       col += wax * vec3(1., .56, .24) * max(dot(n, L) / sqrt(f2) + .12, 0.) * burn(i) * .030 / (f2 + .03);
     }
   }
+  col *= cover;
   // The flames: thin bodies of light that always face you.
   for (float i = 0.; i < 9.; i++) {
     c = candle(i);
@@ -2162,7 +2179,7 @@ vec3 along(vec3 o, vec3 d, float px, out float t, bool mirror) {
     float side = dot(q.xz, normalize(vec2(-d.z, d.x))), up = q.y / tall, y = clamp(up, 0., 1.);
     float air = .030 * sin(uTime * 1.3 + c.x * 3.) + .11 * uBass * sin(uTime * 3.1 + i * 2.) + .06 * (n2(vec2(uTime * 2.4 - up * 1.4, i * 5.)) - .5);
     side -= air * y * y * .55;
-    float blur_ = .004 + .012 * abs(s - 2.05) + px;
+    float blur_ = .004 + .012 * abs(s - 2.5) + px;
     float wide = .040 * (.80 + .3 * own) * sqrt(y + .015) * pow(1. - y, .62) * 1.75;
     float inside = smoothstep(blur_ + .008, -blur_, abs(side) - wide) * smoothstep(-.02, .03, up) * smoothstep(1.04, .95, up);
     float core = smoothstep(1., .1, abs(side) / max(wide, .001));
@@ -2178,9 +2195,9 @@ vec3 along(vec3 o, vec3 d, float px, out float t, bool mirror) {
 }
 vec3 look(vec2 p, float r, float a, float px) {
   float sway = uTime * .05;
-  vec3 eye = vec3(.55 * sin(sway), .72 + .10 * sin(sway * 1.4), -1.62 + .10 * cos(sway)), aim = vec3(.08 * sin(sway * .7), .50, .7);
+  vec3 eye = vec3(.55 * sin(sway), 1.12 + .10 * sin(sway * 1.4), -2.05 + .10 * cos(sway)), aim = vec3(.08 * sin(sway * .7), .40, .55);
   vec3 f = normalize(aim - eye), s = normalize(cross(vec3(0., 1., 0.), f)), u = cross(f, s);
-  vec3 d = normalize(p.x * s + p.y * u + 1.95 * f);
+  vec3 d = normalize(p.x * s + p.y * u + 2.15 * f);
   float t, t2, floor_ = d.y < 0. ? -eye.y / d.y : 1e3;
   vec3 col = along(eye, d, px, t, false);
   if (floor_ < t && floor_ < 30.) {
@@ -2195,7 +2212,7 @@ vec3 look(vec2 p, float r, float a, float px) {
     }
     vec3 n = normalize(vec3((grain - .5) * .030 + .010 * sin(q.x * 9.), 1., (n2(q.xz * 22.) - .5) * .05));
     vec3 seen = along(q, reflect(d, n), px * 2.5, t2, true);
-    float fres = .05 + .75 * pow(1. - max(dot(n, -d), 0.), 4.);
+    float fres = .13 + .75 * pow(1. - max(dot(n, -d), 0.), 4.);
     col += wood * lit + seen * fres * (.75 + .3 * grain);
   } else if (t > 1e2) {
     // The far end of the room: more candles, out of focus.
@@ -2513,6 +2530,7 @@ uniform float uEcho;
 uniform vec2 uPart;
 uniform float uTone;            // 1 = full color, 0 = pale and gentle
 uniform float uBuild;           // 0 to 1 through a musical phrase
+uniform vec2 uTense;            // build-up, and letting go after it
 uniform float uReal;            // 1 for a lifelike scene: it keeps its own light and color, as a photo does
 vec3 blur(vec2 uv, float lod) {
   vec2 o = .5 * exp2(lod) / uTex;
@@ -2529,8 +2547,10 @@ void main() {
   col = 1. - exp(-1.7 * col);
   float grey = dot(col, vec3(.2126, .7152, .0722));
   col = max(mix(vec3(grey), col, mix(1.16 + .30 * uBuild, 1. + .10 * uBuild, uReal)), 0.);
+  // A build-up holds its breath: less color and closer corners. Then both come back, fuller than before.
+  col = max(mix(vec3(dot(col, vec3(.2126, .7152, .0722))), col, 1. - .42 * uTense.x + .22 * uTense.y), 0.);
   vec2 p = (gl_FragCoord.xy * 2. - uRes) / max(uRes.x, uRes.y);
-  col *= 1. - .38 * smoothstep(.45, 1.35, length(p));
+  col *= 1. - (.38 + .34 * uTense.x - .16 * uTense.y) * smoothstep(.45 - .22 * uTense.x, 1.35 - .25 * uTense.x, length(p));
   float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
   col = pow(col, vec3(1. / 1.35));
   // Tone: less color, dimmer highlights and softer darks.
@@ -2715,15 +2735,24 @@ const notes = new Float32Array(12);  // how much of each of the twelve notes is 
 let noteEar, noteBins;               // a finer analyser that can tell single notes apart
 // Phrases and parts of the song: see src/analysis.js. swell follows the phrase, gentler in calm music.
 const form = Analysis.newForm();
+// Drums apart, tempo, chords and build-ups. lean: how far the current chord moves the colors along the set.
+const groove = Analysis.newGroove();
+let lean = 0;
+const readNotes = () => { noteEar.getFloatFrequencyData(noteBins); return { bins: noteBins, hz: ctx.sampleRate / noteEar.fftSize }; };
 let swell = 0;
 function feel(dt) {
   const on = !!source && heard.silence < 3;
   Analysis.hearForm(form, { heard: on, loud: on ? meanOf(60, 9000) : 0, spectrum, beat: heard.sinceBeat === 0 }, dt);
   swell = form.build * (0.55 + 0.45 * mood.energy) * (calm.matches ? 0.4 : 1);
   if (form.event) phraseEnds();
+  if (form.event === 2) Analysis.settle(groove);
+  Analysis.hearGroove(groove, { heard: on, bins, hz: on ? binHz() : 1, readNotes }, dt);
+  // Chords next to each other on the circle of fifths get neighboring colors; home and its fifth differ a little, far chords more.
+  const goal = on && groove.root >= 0 ? (((groove.root * 7) % 12) / 11 - 0.5) * 0.30 + (groove.minor ? 0.05 : -0.03) : 0;
+  lean += (goal - lean) * ease(2.8, dt);
   Analysis.feel(mood, notes, {
     heard: on, beat: heard.sinceBeat === 0, loud: on ? meanOf(60, 9000) : 0, spectrum,
-    readNotes() { noteEar.getFloatFrequencyData(noteBins); return { bins: noteBins, hz: ctx.sampleRate / noteEar.fftSize }; },
+    readNotes,
   }, dt);
 }
 function follow(key, value, dt, up, down) {
@@ -2752,11 +2781,12 @@ function listen(now, dt) {
   Analysis.hearSpectrum(spectrum, bins, binHz(), heard, dt, settings.sens);
   if (Analysis.hearBeat(heard, bins, binHz(), dt, settings.sens)) beat();
   levels.beat *= Math.exp(-5 * dt);
+  levels.high = Math.max(levels.high, 0.75 * groove.hat);
 }
 
 /* ---------- movement ---------- */
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const motion = { turn: 0, kick: 0, tumble: 0.4, morph: 3, travel: 0, zoom: 1, dx: 2.3, dy: 7.1, side: 1 };
+const motion = { turn: 0, kick: 0, tumble: 0.4, morph: 3, travel: 0, zoom: 1, dx: 2.3, dy: 7.1, side: 1, jolt: 0 };
 const ripples = [9, 9, 9, 9];
 const beatMark = { kind: 0, turn: 0.6 };   // kind: 0 drop, 1 breath, 2 crossing wave, 3 flower, 4 closing ring
 let colors = PALETTES[settings.palette].c.map(rgb);
@@ -2797,7 +2827,11 @@ function move(dt) {
   motion.turn += m * dt * (0.035 * motion.side + motion.kick);
   motion.tumble += m * dt * (0.05 + 0.75 * levels.mid);
   motion.morph += m * dt * (0.22 + 1.3 * levels.mid);
-  motion.travel += m * dt * (0.035 + 0.16 * levels.bass);
+  // Forward movement arrives on the beat, not after it: it gathers just before and eases off behind it.
+  const p = groove.phase, step = groove.sure * ((Math.exp(-6 * p) + Math.exp(-9 * (1 - p))) / 0.277 - 1);
+  if (groove.snare === 1) motion.jolt = -(Math.sign(motion.jolt) || 1);
+  motion.jolt *= Math.exp(-7 * dt);
+  motion.travel += m * dt * (0.035 + 0.16 * levels.bass) * (1 + 0.45 * step) * (1 + 0.8 * groove.tension);
   motion.dx += m * dt * 0.05; motion.dy += m * dt * 0.032;
   motion.zoom += (1 + 0.36 * m * levels.bass - motion.zoom) * ease(14, dt);
   for (let i = 0; i < 4; i++) ripples[i] = Math.min(9, ripples[i] + dt);
@@ -2829,6 +2863,8 @@ function drawScene(which, now, radius, side, to = scene) {
   gl.uniform2f(u.uHistAt, history.row, history.part);
   gl.uniform4fv(u.uPlate, sand.modes);
   gl.uniform1f(u.uPlateMix, sand.mix);
+  gl.uniform4f(u.uGroove, groove.kick, motion.jolt, groove.tension, groove.free);
+  gl.uniform2f(u.uChord, lean * (SCENES[which].name === 'Prism' ? 0 : SCENES[which].code.includes('HANDS = .3') ? 0.45 : 1), groove.phase);   // a place keeps most of its own light, a prism all of its rainbow
   gl.uniform4f(u.uFeel, mood.energy, mood.light, mood.minor, swell);
   gl.uniform2f(u.uIris, radius, side);
   gl.uniform1f(u.uChange, stage.change);
@@ -2909,6 +2945,7 @@ function draw(now, dt) {
   gl.uniform1f(progs.finish.u.uBuild, swell);
   gl.uniform1f(progs.finish.u.uEcho, stage.echo);
   gl.uniform1f(progs.finish.u.uReal, stage.real);
+  gl.uniform2f(progs.finish.u.uTense, groove.tension, groove.free);
   gl.uniform2f(progs.finish.u.uTex, trails[0].w, trails[0].h);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -3107,8 +3144,8 @@ function measure(t, ms) {
   if (t - mark < 5000) return;
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   infoEl.textContent = `${(count * 1000 / (t - mark)).toFixed(1)} frames/s, slowest ${worst.toFixed(0)} ms, ${late} of ${count} late (last 5 s)
-drawing ${canvas.width}x${canvas.height} (${Math.round(scale * 100)}%), ${beats} beats, ${SCENES[stage.now].name}${cycling() ? ' (cycling)' : ''}, sound: ${source ? source.kind + (heard.silence > 5 ? ', silent' : '') : 'none'}
-bass ${levels.bass.toFixed(2)}  mids ${levels.mid.toFixed(2)}  highs ${levels.high.toFixed(2)}
+drawing ${canvas.width}x${canvas.height} (${Math.round(scale * 100)}%), ${beats} beats, ${groove.sure > 0.4 ? (60 / groove.period).toFixed(0) + ' a minute, ' : ''}${groove.root >= 0 ? 'chord ' + ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'][groove.root] + (groove.minor ? ' minor, ' : ' major, ') : ''}${SCENES[stage.now].name}${cycling() ? ' (cycling)' : ''}, sound: ${source ? source.kind + (heard.silence > 5 ? ', silent' : '') : 'none'}
+bass ${levels.bass.toFixed(2)}  mids ${levels.mid.toFixed(2)}  highs ${levels.high.toFixed(2)}  build-up ${groove.tension.toFixed(2)}
 ${gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`;
   mark = t; count = worst = late = 0;
 }
@@ -3463,7 +3500,7 @@ function handOver() {
   return structuredClone({
     settings: { ...settings, scene: 0 },
     round: settings.scene === 0 || settings.scene > 100 ? (settings.scene ? GROUPS[settings.scene - 101] : '') : SCENES[settings.scene - 1].name,
-    scene: SCENES[stage.now].name, time: stage.time, place, mood, notes, feelNow, motion, ears, spectrum, song, colors, tone, light,
+    scene: SCENES[stage.now].name, time: stage.time, place, mood, notes, feelNow, motion, groove, ears, spectrum, song, colors, tone, light,
   });
 }
 function takeOver(from) {
@@ -3477,7 +3514,7 @@ function takeOver(from) {
   setScene(one >= 0 ? one + 1 : some >= 0 ? 101 + some : 0);
   if (cycling() && pool()[from.place] === from.scene) place = from.place;
   stage.time = from.time; showTaste();
-  Object.assign(motion, from.motion); Object.assign(ears, from.ears); Object.assign(song, from.song);
+  Object.assign(motion, from.motion); if (from.groove) Object.assign(groove, from.groove); Object.assign(ears, from.ears); Object.assign(song, from.song);
   spectrum.set(from.spectrum); tone = from.tone; Object.assign(light, from.light);
   colors.forEach((c, i) => from.colors[i]?.forEach((v, j) => { c[j] = v; }));
   $('sens').value = settings.sens; $('vol').value = settings.vol; $('tone').value = settings.tone;
@@ -3490,7 +3527,7 @@ function drawOnce(i) {
   Object.assign(stage, was);
 }
 // For live.html and for checks from the browser console.
-window.kaleidoscope = { beatMark, light, form, looks, get swell() { return swell; }, mood, notes, get title() { return title; }, set title(v) { title = v; }, rate, nextScene, handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
+window.kaleidoscope = { groove, beatMark, light, form, looks, get swell() { return swell; }, mood, notes, get title() { return title; }, set title(v) { title = v; }, rate, nextScene, handOver, takeOver, drawOnce, get frames() { return frames; }, get playing() { return source?.kind || ''; }, SCENES, ready, waveBytes, sand, get tone() { return tone; }, setTone(v) { settings.tone = tone = v; }, stage, song, setScene, levels, spectrum, motion, ripples, settings, step, draw, beat, choose,
   get beats() { return beats; }, get frameMs() { return frameMs; }, get scale() { return scale; }, get gl() { return gl; } };
 </script>
 </body>

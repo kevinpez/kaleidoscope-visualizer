@@ -81,6 +81,10 @@ Or pick one of the five color sets yourself: Stained glass, Ember, Lagoon, Orchi
 | Mids | The picture tumbles and bends |
 | Highs | Glints, threads and beads |
 | Beats | A ripple travels outward and the mirrors turn |
+| Kick, snare, cymbals | Heard apart: the kick pushes the picture toward you a hair, each snare turns it a little to the other side, cymbals strike glints |
+| Tempo | Forward movement arrives on the beat instead of after it, once the page is sure of the beat |
+| Chords | The colors lean one way or the other along the set when the chord changes |
+| A build-up | The picture draws in, loses color and closes at the corners; when the music lets go it opens wide |
 
 ## What has been tried, and what has not
 
@@ -88,7 +92,7 @@ Tried, on Windows 11 with Chrome 159 and its built-in graphics, on 2026-12-26:
 
 - The demo sound, an audio file (a WAV), mirrors, color sets and the first 34 scenes: by the automated browser check and by hand-written checks in a headless Chrome.
 - The microphone button: only with Chrome's built-in **fake** microphone, which plays a test beep.
-- The sound analysis (pitches, bass/mids/highs, beats, silence, mood, phrases and parts): 22 tests on made-up sound, on Windows; the same tests run on Linux and Mac on every push.
+- The sound analysis (pitches, bass/mids/highs, beats, silence, mood, phrases, parts, drums, tempo, chords and build-ups): 29 tests on made-up sound, the first 20 on Windows; the same tests run on Linux and Mac on every push.
 - The server behind `npm start`, on Windows, without letting it open the browser.
 
 The seven newest scenes (Ocean, Vinyl, Blocks, Clouds, Avenue, Candles, Nave) and the dissolves have only been drawn in a headless Chrome on Linux, in software, so their speed on a real graphics chip is not known yet.

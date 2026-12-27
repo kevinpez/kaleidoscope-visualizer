@@ -96,7 +96,7 @@
     return best;
   }
   // Adds what sounds now to the twelve notes. noteBins: decibels from a fine analyser (getFloatFrequencyData).
-  function hearNotes(notes, noteBins, hz) {
+  function hearNotes(notes, noteBins, hz, rate = 0.03) {
     const now = new Float32Array(12);
     for (let note = 45; note < 88; note++) {               // A2 to E6
       const at = 440 * 2 ** ((note - 69) / 12) / hz;
@@ -105,7 +105,7 @@
       now[note % 12] += 10 ** (Math.max(-100, top) / 20);
     }
     const most = Math.max(...now, 1e-5);
-    for (let i = 0; i < 12; i++) notes[i] += (now[i] / most - notes[i]) * 0.03;
+    for (let i = 0; i < 12; i++) notes[i] += (now[i] / most - notes[i]) * rate;
   }
   // One step of the mood. now: { heard: is there sound, beat: did a beat land on this picture,
   // loud: mean loudness 60 to 9000 Hz, spectrum, readNotes: gives { bins, hz } for hearNotes, asked five times a second }.
@@ -271,7 +271,121 @@
   // A new song: forget the parts of the last one.
   function resetForm(form) { form.parts.length = 0; form.part = ++form.made; form.print.fill(0); form.prints = 0; form.partTime = 0; form.stray *= 0.6; form.hit *= 0.6; }
 
+  /* ---------- groove: drums apart, tempo, chords and tension ---------- */
+  const TICK = 0.025, TICKS = 320;             // eight seconds of attacks, forty a second
+  // kick, snare, hat: 1 when that drum lands, then falling. period: seconds from beat to beat; phase: 0 on the beat, rising
+  // to 1 at the next one; sure: how steady that is, 0 to 1. tension: 0 to 1 while the music builds up to something;
+  // free: how much tension just let go, falling. root: the note the chord stands on, 0 to 11 (C first), or -1.
+  function newGroove() {
+    return { kick: 0, snare: 0, hat: 0, body: 0, drums: [0, 1, 2].map(() => ({ last: 0, avg: 0, dev: 0.02, since: 9 })),
+      ticks: new Float32Array(TICKS), at: 0, time: 0, sum: 0, count: 0, wait: 0, period: 0.5, phase: 0, sure: 0, off: 0, beats: 0,
+      hiFast: 0, hiSlow: 0, lowFast: 0, lowSlow: 0, busyFast: 0, busySlow: 0, age: 0, tension: 0, free: 0,
+      notes: new Float32Array(12), root: -1, minor: false, next: -1, noteTime: 0, changed: false };
+  }
+  // Low thump, the snare's crack, and cymbals: where each stands out most. Then the shortest time between two hits.
+  const DRUMS = [[35, 110, 0.2, 0.035, 6], [1500, 5000, 0.24, 0.030, 7], [7500, 13000, 0.09, 0.022, 13]];
+  const NAMES = ['kick', 'snare', 'hat'];
+  // One step. now: { heard, bins, hz, readNotes: as in feel(), asked five times a second }.
+  function hearGroove(g, now, dt) {
+    g.changed = false;
+    g.phase += dt / g.period;
+    if (g.phase >= 1) { g.phase %= 1; g.beats++; }
+    g.free *= Math.exp(-1.1 * dt);
+    let attack = 0;
+    // What rises just above the kick: a snare or a clap lifts this as much as the lows, a kick does not.
+    const body = now.heard ? meanOf(now.bins, now.hz, 250, 900) : 0, lifted = Math.max(0, body - g.body);
+    g.body += (body - g.body) * ease(30, dt);
+    DRUMS.forEach(([lo, hi, gap, least, fall], i) => {
+      const d = g.drums[i];
+      g[NAMES[i]] *= Math.exp(-fall * dt); d.since += dt;
+      const v = now.heard ? meanOf(now.bins, now.hz, lo, hi) : 0, rise = Math.max(0, v - d.last);
+      if (now.heard && rise > d.avg + 2.1 * d.dev + least && v > 0.10 && d.since > gap && (i || rise > 1.1 * lifted)) { g[NAMES[i]] = 1; d.since = 0; if (i) g.busyFast += 1 / 1.6; }
+      d.avg += (rise - d.avg) * ease(1.2, dt); d.dev += (Math.abs(rise - d.avg) - d.dev) * ease(1.2, dt);
+      d.last += (v - d.last) * ease(30, dt);
+      attack += rise * [1, 0.8, 0.5][i];
+    });
+    if (!now.heard) { g.sure *= Math.exp(-dt); g.tension *= Math.exp(-2 * dt); g.age = 0; g.busyFast = g.busySlow = 0; return; }
+    hearTempo(g, attack, dt);
+    hearTension(g, now, dt);
+    g.noteTime += dt;
+    if (g.noteTime > 0.2 && now.readNotes) { g.noteTime = 0; const n = now.readNotes(); if (n) hearChord(g, n.bins, n.hz); }
+  }
+  // How strongly the attacks repeat after `lag` ticks, which need not be whole.
+  function repeats(g, lag) {
+    let sum = 0;
+    const whole = Math.floor(lag), part = lag - whole, n = TICKS - whole - 1;
+    for (let i = 0; i < n; i++) {
+      const a = (g.at + i) % TICKS, b = (a + whole) % TICKS, c = (b + 1) % TICKS;
+      sum += g.ticks[a] * (g.ticks[b] * (1 - part) + g.ticks[c] * part);
+    }
+    return sum / n;
+  }
+  function hearTempo(g, attack, dt) {
+    g.sum = Math.max(g.sum, attack); g.time += dt;
+    while (g.time >= TICK) { g.ticks[g.at] = g.sum; g.at = (g.at + 1) % TICKS; g.time -= TICK; g.count++; if (g.time < TICK) g.sum = 0; }
+    g.wait += dt;
+    if (g.wait < 0.5 || g.count < 160) return;
+    g.wait = 0;
+    let mean = 0, loudest = 0;
+    for (const v of g.ticks) { mean += v / TICKS; loudest = Math.max(loudest, v); }
+    const still = mean * mean, all = Math.max(repeats(g, 0) - still, 1e-7);
+    let best = 0, period = g.period;
+    // From 60 to 180 beats a minute; near 115 is the likeliest, as people tap it.
+    for (let lag = 13.3; lag <= 40; lag += lag * 0.012) {
+      const v = (repeats(g, lag) + 0.6 * repeats(g, 2 * lag) + 0.4 * repeats(g, 4 * lag) - 2 * still) / all / 2;
+      const likely = Math.exp(-0.9 * Math.log2(lag * TICK / 0.52) ** 2) * (Math.abs(lag * TICK / g.period - 1) < 0.05 ? 1.12 : 1);
+      if (v * likely > best) { best = v * likely; period = lag * TICK; }
+    }
+    g.sure += (clamp((best - 0.12) * 2.6) * clamp((loudest - 0.04) / 0.08) - g.sure) * 0.35;
+    g.period = Math.abs(period / g.period - 1) < 0.06 ? g.period + (period - g.period) * 0.35 : period;
+    // Where in the beat are we? Try every shift and take the one whose beats fall on the most attacks.
+    const long = g.period / TICK;
+    let top = -1, shift = 0;
+    for (let s = 0; s < long; s += 0.5) {
+      let v = 0;
+      for (let k = 0; s + k * long < TICKS * 0.7; k++) {
+        const back = s + k * long, whole = Math.floor(back), part = back - whole, a = (g.at - 1 - whole + 2 * TICKS) % TICKS;
+        v += (g.ticks[a] * (1 - part) + g.ticks[(a - 1 + TICKS) % TICKS] * part) * 0.88 ** k;
+      }
+      if (v > top) { top = v; shift = s; }
+    }
+    const error = ((shift / long + g.time / g.period - g.phase) % 1 + 1.5) % 1 - 0.5;
+    // Small errors are mended little by little; a wrong beat is only left when it has been wrong twice.
+    if (Math.abs(error) < 0.18) { g.phase += error * 0.4; g.off = 0; } else if (++g.off >= 2) { g.phase += error; g.off = 0; }
+    g.phase = (g.phase % 1 + 1) % 1;
+  }
+  // Music that builds up: brighter and busier than it was, often with the bass held back. It lets go when the bass returns.
+  function hearTension(g, now, dt) {
+    const hi = meanOf(now.bins, now.hz, 2500, 13000), low = meanOf(now.bins, now.hz, 35, 150);
+    g.age += dt; g.busyFast *= Math.exp(-dt / 1.6); g.busySlow += (g.busyFast - g.busySlow) * ease(0.09, dt);
+    const start = g.age < 6 ? 1 : 0;                                       // the first seconds only set what is usual
+    g.hiFast += (hi - g.hiFast) * ease(1.1, dt); g.hiSlow += (hi - g.hiSlow) * ease(start ? 1 : 0.07, dt);
+    g.lowFast += (low - g.lowFast) * ease(1.6, dt); g.lowSlow += (low - g.lowSlow) * ease(start ? 1 : 0.07, dt);
+    const brighter = (g.hiFast - g.hiSlow) / Math.max(g.hiSlow, 0.12), busier = (g.busyFast - g.busySlow) / Math.max(g.busySlow, 2), held = (g.lowSlow - g.lowFast) / Math.max(g.lowSlow, 0.15);
+    const goal = start ? 0 : clamp(1.3 * clamp(brighter, -0.5, 1) + 0.35 * clamp(busier, -0.5, 1.5) + 0.7 * clamp(held, -0.6, 0.8) - 0.28);
+    const before = g.tension;
+    g.tension += (goal - g.tension) * ease(goal > g.tension ? 0.45 : g.drums[0].since < 0.1 && held < 0.2 ? 5 : 0.8, dt);
+    if (before - g.tension > 0) g.free = Math.min(1, g.free + (before - g.tension) * (held < 0.25 ? 1.2 : 0));
+  }
+  // A new part of the song began: what sounds now is the usual from here on, not a build-up.
+  function settle(g) { g.hiSlow = g.hiFast; g.busySlow = g.busyFast; g.lowSlow = Math.max(g.lowSlow, g.lowFast); }
+  // The chord: which of the 24 major and minor triads fits the notes of the last second best.
+  function hearChord(g, bins, hz) {
+    hearNotes(g.notes, bins, hz, 0.4);
+    let best = -9, own = -9, at = -1;
+    const total = g.notes.reduce((a, b) => a + b, 0) + 1e-6;
+    for (let k = 0; k < 24; k++) {
+      const root = k % 12, third = k < 12 ? 4 : 3;
+      const fit = (g.notes[root] * 1.1 + g.notes[(root + third) % 12] * 0.85 + g.notes[(root + 7) % 12]) / total;
+      if (fit > best) { best = fit; at = k; }
+      if (k === (g.root < 0 ? -1 : g.root + (g.minor ? 12 : 0))) own = fit;
+    }
+    // A new chord has to fit clearly better, twice in a row.
+    const clear = best > 0.42 && best > own + 0.05;
+    if (clear && at === g.next) { g.changed = at % 12 !== g.root; g.root = at % 12; g.minor = at >= 12; g.next = -1; } else g.next = clear ? at : -1;
+  }
+
   return { clamp, ease, BANDS, BEAT_GAP, meanOf, track, hear, hearing, bandEdges, hearSilence, hearSpectrum, hearBeat, risingZero,
     newMood, MAJOR, MINOR, keyFit, hearNotes, feel, hearParts,
-    HOP, newForm, hearForm, resetForm, shapeGap };
+    HOP, newForm, hearForm, resetForm, shapeGap, newGroove, hearGroove, settle };
 });
